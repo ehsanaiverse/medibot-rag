@@ -93,27 +93,20 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed documentation.
 
 ```
 medibot/
-├── app_new.py                      # Main Streamlit app
-├── ARCHITECTURE.md                 # Detailed architecture docs
-├── requirements.txt                # Dependencies
-├── .env                            # Environment variables
-├── data/                           # Input medical PDFs
-├── vectorstore/                    # FAISS index (created in Phase 1)
+├── data/                       ← Drop your medical PDFs here
+├── vectorstore/                ← FAISS index will be saved here (Phase 1)
 ├── src/
 │   ├── __init__.py
-│   ├── config.py                  # Configuration
-│   ├── documents.py               # Document loading
-│   ├── embeddings.py              # Embeddings
-│   ├── llm.py                     # LLM setup
-│   ├── vectorstore.py             # Vectorstore
-│   ├── rag.py                     # RAG pipeline
-│   ├── ui.py                      # UI components
-│   ├── utils.py                   # Utilities
-│   └── scripts/
-│       ├── create_vectorstore.py  # Phase 1
-│       └── test_rag.py            # Phase 2
-└── tests/
-    └── test_rag.py                # Tests
+│   ├── create_vectorstore.py   ← Phase 1 (we'll build next)
+│   └── llm_pipeline.py         ← Phase 2
+├── tests/
+│   ├── __init__.py
+│   └── test_rag.py             ← Phase 4 (unit tests)
+├── app.py                      ← Phase 3 (Streamlit UI)
+├── .env.example                ← Copy → .env and add your GROQ_API_KEY
+├── .gitignore
+├── requirements.txt
+└── README.md
 ```
 
 ## Usage Examples
@@ -208,9 +201,6 @@ The modular architecture makes it easy to extend:
 - **UI**: Streamlit
 - **PDF Processing**: PyPDF
 
-## License
-
-[Your License]
 
 ## Support
 

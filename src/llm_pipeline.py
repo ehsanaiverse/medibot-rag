@@ -11,6 +11,7 @@ Steps:
 """
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from langchain_community.vectorstores import FAISS
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -20,18 +21,14 @@ from langchain.prompts import PromptTemplate
 
 load_dotenv()
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
-VECTORSTORE_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "vectorstore")
-)
+PROJECT_ROOT = Path(__file__).parent.parent.resolve()
+VECTORSTORE_DIR = PROJECT_ROOT / "vectorstore"
 
-# ── Config ────────────────────────────────────────────────────────────────────
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-GROQ_MODEL      = "llama-3.1-8b-instant"   # fast & free on Groq
-TOP_K_RESULTS   = 3                  # how many chunks to retrieve per query
+GROQ_MODEL = "llama-3.1-8b-instant"
+TOP_K_RESULTS = 3
 
 
-# ── Custom RAG Prompt ─────────────────────────────────────────────────────────
 PROMPT_TEMPLATE = """
 You are MediBot, a helpful and accurate medical assistant.
 Use ONLY the context provided below to answer the question.
@@ -48,9 +45,11 @@ Answer:
 """.strip()
 
 
-# ── Step 1: Load FAISS vectorstore ────────────────────────────────────────────
-def load_vectorstore(vectorstore_dir: str, embedding_model: str):
+def load_vectorstore(vectorstore_dir: str = None, embedding_model: str = EMBEDDING_MODEL):
     """Load the persisted FAISS index from disk."""
+    if vectorstore_dir is None:
+        vectorstore_dir = str(VECTORSTORE_DIR)
+
     print(f"\n📂 Loading vectorstore from: {vectorstore_dir}")
 
     if not os.path.exists(vectorstore_dir):
@@ -76,7 +75,6 @@ def load_vectorstore(vectorstore_dir: str, embedding_model: str):
         raise RuntimeError(f"Failed to load vectorstore: {e}")
 
 
-# ── Step 2: Setup Groq LLM ────────────────────────────────────────────────────
 def load_llm():
     """Initialise the Groq-hosted LLM via LangChain."""
     api_key = os.environ.get("GROQ_API_KEY")
@@ -86,23 +84,23 @@ def load_llm():
         )
 
     print(f"\n🤖 Loading Groq LLM: {GROQ_MODEL}")
-    llm = ChatGroq(
-        model=GROQ_MODEL,
-        temperature=0.2,          # low temp = factual, consistent answers
-        max_tokens=512,
-        groq_api_key=api_key,
-    )
-    print("   ✅ Groq LLM ready.")
-    return llm
+    try:
+        llm = ChatGroq(
+            model=GROQ_MODEL,
+            temperature=0.2,
+            groq_api_key=api_key,
+        )
+        llm.invoke("test")
+        print("   ✅ Groq LLM ready.")
+        return llm
+    except Exception as e:
+        if "authentication" in str(e).lower() or "api key" in str(e).lower():
+            raise EnvironmentError(f"Invalid GROQ_API_KEY. Please check your .env file.\n\nDetails: {e}")
+        raise RuntimeError(f"Failed to initialize LLM: {e}")
 
 
-# ── Step 3: Build the RAG chain ───────────────────────────────────────────────
 def build_rag_chain(vectorstore, llm):
-    """
-    Wire together:
-      FAISS retriever  →  custom prompt  →  Groq LLM
-    Returns a RetrievalQA chain.
-    """
+    """Wire together: FAISS retriever → custom prompt → Groq LLM. Returns a RetrievalQA chain."""
     print("\n🔗 Building RAG chain...")
 
     retriever = vectorstore.as_retriever(
@@ -117,9 +115,9 @@ def build_rag_chain(vectorstore, llm):
 
     rag_chain = RetrievalQA.from_chain_type(
         llm=llm,
-        chain_type="stuff",               # stuff = concat all chunks into one prompt
+        chain_type="stuff",
         retriever=retriever,
-        return_source_documents=True,     # lets us show the user which pages were used
+        return_source_documents=True,
         chain_type_kwargs={"prompt": prompt},
     )
 
@@ -127,15 +125,13 @@ def build_rag_chain(vectorstore, llm):
     return rag_chain
 
 
-# ── Public helper — called by app.py ─────────────────────────────────────────
 def get_rag_chain():
     """Single entry point used by the Streamlit app."""
     try:
-        vectorstore = load_vectorstore(VECTORSTORE_DIR, EMBEDDING_MODEL)
+        vectorstore = load_vectorstore()
     except FileNotFoundError as e:
         raise FileNotFoundError(
-            f"Vectorstore not found. Please run Phase 1 first:\n"
-            f"  python -m src.create_vectorstore\n\nDetails: {e}"
+            f"Vectorstore not found. Please upload and index documents first.\n\nDetails: {e}"
         )
 
     try:
@@ -153,7 +149,14 @@ def get_rag_chain():
     return chain
 
 
-# ── Quick CLI test ────────────────────────────────────────────────────────────
+def reload_rag_chain():
+    """
+    Reload the RAG chain from scratch.
+    Useful after vectorstore rebuild to get fresh references.
+    """
+    return get_rag_chain()
+
+
 if __name__ == "__main__":
     chain = get_rag_chain()
 
@@ -169,9 +172,9 @@ if __name__ == "__main__":
         if not query:
             continue
 
-        result   = chain.invoke({"query": query})
-        answer   = result["result"]
-        sources  = result["source_documents"]
+        result = chain.invoke({"query": query})
+        answer = result["result"]
+        sources = result["source_documents"]
 
         print(f"\n💬 MediBot: {answer}")
 
@@ -180,8 +183,8 @@ if __name__ == "__main__":
             seen = set()
             for doc in sources:
                 page = doc.metadata.get("page")
-                src  = doc.metadata.get("source", "unknown")
-                key  = (src, page)
+                src = doc.metadata.get("source", "unknown")
+                key = (src, page)
                 if key not in seen:
                     seen.add(key)
                     page_display = f"page {page + 1}" if page is not None else "page unknown"
