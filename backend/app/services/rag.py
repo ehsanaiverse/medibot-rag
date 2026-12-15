@@ -1,0 +1,160 @@
+"""Grounded RAG orchestration: prompt, citations, medical safety."""
+
+import re
+from collections.abc import Iterator
+
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.schemas import Citation, HistoryMessage
+from app.services.embeddings import Embeddings
+from app.services.llm import LLM, LLMError
+from app.services.retrieval import RetrievedChunk, search_chunks
+
+DISCLAIMER = (
+    "MediBot answers only from the loaded medical documents and is not a "
+    "substitute for professional medical advice. Always consult a qualified "
+    "healthcare professional for medical decisions."
+)
+
+NO_INFO_ANSWER = (
+    "I don't have enough information in the loaded medical documents to "
+    "answer that. Try rephrasing your question, or ask about a topic covered "
+    "by the documents listed in MediBot."
+)
+
+EMERGENCY_ANSWER = (
+    "This could be a medical emergency. Please contact your local emergency "
+    "number or go to the nearest emergency department right now. Do not wait "
+    "for an AI answer."
+)
+
+_EMERGENCY_PATTERNS = [
+    r"chest pain", r"can'?t breathe", r"difficulty breathing",
+    r"shortness of breath", r"severe bleeding", r"unconscious",
+    r"fainted", r"seizure", r"suicid", r"kill myself", r"overdose",
+    r"face drooping", r"slurred speech", r"heart attack", r"stroke symptoms",
+    r"severe allergic", r"anaphylaxis", r"not breathing",
+]
+_EMERGENCY_RE = re.compile("|".join(_EMERGENCY_PATTERNS), re.IGNORECASE)
+
+SYSTEM_PROMPT = """You are MediBot, a careful medical information assistant.
+
+Rules you must follow:
+- Answer ONLY from the numbered context passages below. If the context does not contain the answer, say you don't have enough information in the loaded documents. Never invent facts, doses, or diagnoses.
+- Cite every factual claim with the passage number in square brackets, e.g. [1] or [2]. Only use numbers that exist in the context.
+- Do not give a definitive diagnosis for the user and do not state a specific dosage for the user to take. You may describe what the documents say in general terms and advise discussing it with a clinician.
+- If the user describes emergency symptoms (chest pain, trouble breathing, severe bleeding, unconsciousness, suicidal thoughts, stroke signs), tell them to contact emergency services immediately before anything else.
+- Be clear and concise. Use plain language. If the user writes in Roman Urdu or Urdu, you may reply in the same language, but keep citations as [n]."""
+
+
+def detect_emergency(message: str) -> bool:
+    return bool(_EMERGENCY_RE.search(message or ""))
+
+
+def build_citations(retrieved: list[RetrievedChunk]) -> list[Citation]:
+    return [
+        Citation(
+            index=i + 1,
+            document_id=r.document_id,
+            title=r.title,
+            filename=r.filename,
+            page=r.page,
+            excerpt=(r.content[:280] + "…") if len(r.content) > 280 else r.content,
+            score=round(r.score, 4),
+        )
+        for i, r in enumerate(retrieved)
+    ]
+
+
+def truncate_history(history: list[HistoryMessage], max_messages: int = 6,
+                     max_chars: int = 1000) -> list[dict]:
+    recent = history[-max_messages:] if history else []
+    return [
+        {"role": m.role, "content": m.content.strip()[:max_chars]}
+        for m in recent if m.content.strip()
+    ]
+
+
+def build_messages(message: str, history: list[HistoryMessage],
+                   retrieved: list[RetrievedChunk]) -> list[dict]:
+    context = "\n\n".join(
+        f"[{i + 1}] (Source: {r.title}, page {r.page})\n{r.content}"
+        for i, r in enumerate(retrieved)
+    )
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages.extend(truncate_history(history))
+    messages.append(
+        {
+            "role": "user",
+            "content": f"Context passages:\n{context}\n\nQuestion: {message.strip()}",
+        }
+    )
+    return messages
+
+
+def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
+              message: str) -> list[RetrievedChunk]:
+    query_embedding = embeddings.embed_query(message)
+    return search_chunks(
+        db, query_embedding, top_k=settings.top_k,
+        threshold=settings.similarity_threshold,
+    )
+
+
+def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
+                    settings: Settings, message: str,
+                    history: list[HistoryMessage]) -> dict:
+    retrieved = _retrieve(db, embeddings, settings, message)
+    emergency = detect_emergency(message)
+    if not retrieved:
+        # Honest no-information path: never call the LLM without context.
+        return {
+            "answer": EMERGENCY_ANSWER if emergency else NO_INFO_ANSWER,
+            "citations": [],
+            "disclaimer": DISCLAIMER,
+            "grounded": False,
+        }
+    messages = build_messages(message, history, retrieved)
+    answer = llm.complete(messages)
+    if emergency and "emergency" not in answer.lower():
+        answer = EMERGENCY_ANSWER + "\n\n" + answer
+    return {
+        "answer": answer,
+        "citations": build_citations(retrieved),
+        "disclaimer": DISCLAIMER,
+        "grounded": True,
+    }
+
+
+def stream_answer(db: Session, embeddings: Embeddings, llm: LLM,
+                  settings: Settings, message: str,
+                  history: list[HistoryMessage]) -> Iterator[dict]:
+    """Yield SSE-ready event dicts: citations, token*, done | error."""
+    try:
+        retrieved = _retrieve(db, embeddings, settings, message)
+    except Exception:
+        yield {"type": "error", "message": "Search failed. Please retry."}
+        return
+    emergency = detect_emergency(message)
+    citations = build_citations(retrieved)
+    yield {
+        "type": "citations",
+        "citations": [c.model_dump() for c in citations],
+        "grounded": bool(retrieved),
+    }
+    if not retrieved:
+        yield {"type": "token",
+               "content": EMERGENCY_ANSWER if emergency else NO_INFO_ANSWER}
+        yield {"type": "done", "disclaimer": DISCLAIMER}
+        return
+    if emergency:
+        yield {"type": "token", "content": EMERGENCY_ANSWER + "\n\n"}
+    messages = build_messages(message, history, retrieved)
+    try:
+        for token in llm.stream(messages):
+            yield {"type": "token", "content": token}
+    except LLMError as exc:
+        yield {"type": "error", "message": str(exc), "status_code": exc.status_code}
+        return
+    yield {"type": "done", "disclaimer": DISCLAIMER}

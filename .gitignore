@@ -18,3 +18,7 @@ data/*.pdf
 # IDE
 .vscode/
 .idea/
+# Backend
+backend/.env
+*.db
+.pytest_cache/

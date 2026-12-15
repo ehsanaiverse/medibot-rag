@@ -1,0 +1,15 @@
+# MediBot backend runtime dependencies (pinned).
+# Deliberately NO torch / sentence-transformers / langchain: fastembed runs
+# the same all-MiniLM-L6-v2 model on ONNX so this fits Render's 512 MB free tier.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+python-multipart==0.0.19
+SQLAlchemy==2.0.36
+psycopg[binary]==3.2.3
+pgvector==0.3.6
+alembic==1.14.0
+pypdf==5.1.0
+groq==0.13.1
+fastembed==0.4.1
