@@ -24,6 +24,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [waking, setWaking] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [restored, setRestored] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -41,16 +42,19 @@ export default function Home() {
     } catch {
       // corrupted storage: start fresh
     }
+    setRestored(true);
   }, []);
 
   useEffect(() => {
+    // Do not persist until restore ran, or the initial [] overwrites saved history.
+    if (!restored) return;
     try {
       const settled = messages.filter((m) => !m.streaming && m.content);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settled.slice(-50)));
     } catch {
       // storage full/unavailable: chat still works in memory
     }
-  }, [messages]);
+  }, [messages, restored]);
 
   useEffect(() => {
     const el = scrollRef.current;

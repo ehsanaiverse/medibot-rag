@@ -56,7 +56,7 @@ export default function DocumentsPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {loading && documents === null && (
-          <div className="space-y-2" aria-label="Loading documents">
+          <div className="space-y-2" role="status" aria-label="Loading documents">
             {[0, 1, 2].map((i) => (
               <div key={i} className="h-14 animate-pulse rounded-lg bg-slate-800/70" />
             ))}
