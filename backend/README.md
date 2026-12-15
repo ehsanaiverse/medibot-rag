@@ -1,7 +1,7 @@
 # MediBot Backend
 
 Production RAG backend for MediBot: **FastAPI + Neon Postgres/pgvector +
-fastembed (ONNX all-MiniLM-L6-v2) + Groq `llama-3.1-8b-instant`**, designed to
+fastembed (ONNX all-MiniLM-L6-v2) + Groq `openai/gpt-oss-20b`**, designed to
 run 100% free on Render's free tier (512 MB RAM, 1 worker). No PyTorch, no
 LangChain. The Next.js frontend comes after this backend is verified; the old
 Streamlit app at the repo root stays frozen until then.
@@ -78,7 +78,7 @@ curl http://localhost:8000/api/admin/documents/<document_id> \
 |---|---|---|
 | `DATABASE_URL` | yes (prod) | Neon string with `sslmode=require`; `postgres://` is normalized automatically |
 | `GROQ_API_KEY` | yes | Groq free-tier key |
-| `GROQ_MODEL` | no | Default `llama-3.1-8b-instant` |
+| `GROQ_MODEL` | no | Default `openai/gpt-oss-20b` |
 | `ADMIN_TOKEN` | yes | Long random string; admin endpoints return 503 if unset |
 | `CORS_ORIGINS` | yes (prod) | Comma-separated frontend origins, e.g. `https://medibot.vercel.app` |
 | `WORKER_ENABLED` | no | Default `true` |

@@ -14,10 +14,11 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.getenv("DATABASE_URL")
-if database_url:
-    # Reuse the app's URL normalization (postgres:// -> postgresql+psycopg://).
-    database_url = Settings(database_url=database_url).database_url
+# Use the app's own Settings so migrations hit the same database as the app:
+# the DATABASE_URL env var wins, then backend/.env, then the alembic.ini default.
+# Settings also normalizes the URL (postgres:// -> postgresql+psycopg://).
+if os.getenv("DATABASE_URL") or os.path.exists(".env"):
+    database_url = Settings().database_url
     config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
