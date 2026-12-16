@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Warm neutral palette; light by default, .dark overrides. */
+:root {
+  --bg: #f6f9fb;
+  --surface: #ffffff;
+  --sidebar: #edf3f6;
+  --hover: #e1ebf0;
+  --border: #d3e0e7;
+  --text: #12262f;
+  --muted: #51656f;
+  --accent: #0b7a75;
+  --accent-hover: #08635f;
+  --accent-soft: #d9f2ef;
+  --accent-ink: #0a6560;
+  --on-accent: #ffffff;
+  --success: #0d6b38;
+  --success-soft: #dcf5e6;
+  --danger: #b42318;
+  --danger-soft: #fde8e6;
+  --warn-soft: #fdf1d6;
+}
+
+.dark {
+  --bg: #0f1b21;
+  --surface: #16262d;
+  --sidebar: #0b1519;
+  --hover: #1f3640;
+  --border: #2b434d;
+  --text: #e6f1f4;
+  --muted: #97aeb8;
+  --accent: #3cc4bb;
+  --accent-hover: #63d6ce;
+  --accent-soft: #12403f;
+  --accent-ink: #7fe0d8;
+  --on-accent: #0b1519;
+  --success: #5ad18f;
+  --success-soft: #12382a;
+  --danger: #ff8a80;
+  --danger-soft: #3d1f1d;
+  --warn-soft: #3f3416;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar);
+  --color-hover: var(--hover);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn-soft: var(--warn-soft);
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
