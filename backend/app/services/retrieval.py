@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Chunk, Document
+from app.services.smalltalk import UserDocs
 
 
 @dataclass
@@ -30,6 +31,19 @@ def _cosine(a: list[float], b: list[float]) -> float:
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
+
+
+def owner_docs(db: Session, owner_id: str) -> UserDocs:
+    """Titles of the owner's ready documents and how many are still indexing."""
+    rows = db.execute(
+        select(Document.title, Document.status)
+        .where(Document.owner_id == owner_id)
+        .order_by(Document.created_at.desc())
+    ).all()
+    return UserDocs(
+        ready_titles=[t for t, s in rows if s == "ready"],
+        pending_count=sum(1 for _t, s in rows if s in ("pending", "processing")),
+    )
 
 
 def search_chunks(

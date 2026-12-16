@@ -31,6 +31,7 @@ class ChatResponse(BaseModel):
     citations: list[Citation]
     disclaimer: str
     grounded: bool  # False when no retrieved context passed the threshold
+    kind: Literal["grounded", "no_match", "smalltalk"] = "grounded"
 
 
 class DocumentOut(BaseModel):

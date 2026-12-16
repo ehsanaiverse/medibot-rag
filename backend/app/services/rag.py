@@ -9,18 +9,13 @@ from app.config import Settings
 from app.schemas import Citation, HistoryMessage
 from app.services.embeddings import Embeddings
 from app.services.llm import LLM, LLMError
-from app.services.retrieval import RetrievedChunk, search_chunks
+from app.services.retrieval import RetrievedChunk, owner_docs, search_chunks
+from app.services.smalltalk import classify_smalltalk, no_match_reply, smalltalk_reply
 
 DISCLAIMER = (
     "MediBot answers only from the loaded medical documents and is not a "
     "substitute for professional medical advice. Always consult a qualified "
     "healthcare professional for medical decisions."
-)
-
-NO_INFO_ANSWER = (
-    "I don't have enough information in the loaded medical documents to "
-    "answer that. Try rephrasing your question, or ask about a topic covered "
-    "by the documents listed in MediBot."
 )
 
 EMERGENCY_ANSWER = (
@@ -105,15 +100,27 @@ def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
 def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
                     settings: Settings, owner_id: str, message: str,
                     history: list[HistoryMessage]) -> dict:
-    retrieved = _retrieve(db, embeddings, settings, owner_id, message)
     emergency = detect_emergency(message)
+    if not emergency:
+        kind = classify_smalltalk(message)
+        if kind:  # small talk: template reply, no retrieval, no LLM
+            return {
+                "answer": smalltalk_reply(kind, owner_docs(db, owner_id)),
+                "citations": [],
+                "disclaimer": DISCLAIMER,
+                "grounded": False,
+                "kind": "smalltalk",
+            }
+    retrieved = _retrieve(db, embeddings, settings, owner_id, message)
     if not retrieved:
         # Honest no-information path: never call the LLM without context.
         return {
-            "answer": EMERGENCY_ANSWER if emergency else NO_INFO_ANSWER,
+            "answer": EMERGENCY_ANSWER if emergency
+            else no_match_reply(owner_docs(db, owner_id)),
             "citations": [],
             "disclaimer": DISCLAIMER,
             "grounded": False,
+            "kind": "no_match",
         }
     messages = build_messages(message, history, retrieved)
     answer = llm.complete(messages)
@@ -124,6 +131,7 @@ def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
         "citations": build_citations(retrieved),
         "disclaimer": DISCLAIMER,
         "grounded": True,
+        "kind": "grounded",
     }
 
 
@@ -131,21 +139,32 @@ def stream_answer(db: Session, embeddings: Embeddings, llm: LLM,
                   settings: Settings, owner_id: str, message: str,
                   history: list[HistoryMessage]) -> Iterator[dict]:
     """Yield SSE-ready event dicts: citations, token*, done | error."""
+    emergency = detect_emergency(message)
+    if not emergency:
+        kind = classify_smalltalk(message)
+        if kind:
+            yield {"type": "citations", "citations": [], "grounded": False,
+                   "kind": "smalltalk"}
+            yield {"type": "token",
+                   "content": smalltalk_reply(kind, owner_docs(db, owner_id))}
+            yield {"type": "done", "disclaimer": DISCLAIMER}
+            return
     try:
         retrieved = _retrieve(db, embeddings, settings, owner_id, message)
     except Exception:
         yield {"type": "error", "message": "Search failed. Please retry."}
         return
-    emergency = detect_emergency(message)
     citations = build_citations(retrieved)
     yield {
         "type": "citations",
         "citations": [c.model_dump() for c in citations],
         "grounded": bool(retrieved),
+        "kind": "grounded" if retrieved else "no_match",
     }
     if not retrieved:
         yield {"type": "token",
-               "content": EMERGENCY_ANSWER if emergency else NO_INFO_ANSWER}
+               "content": EMERGENCY_ANSWER if emergency
+               else no_match_reply(owner_docs(db, owner_id))}
         yield {"type": "done", "disclaimer": DISCLAIMER}
         return
     if emergency:
