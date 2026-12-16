@@ -3,13 +3,16 @@
 Production RAG backend for MediBot: **FastAPI + Neon Postgres/pgvector +
 fastembed (ONNX all-MiniLM-L6-v2) + Groq `openai/gpt-oss-20b`**, designed to
 run 100% free on Render's free tier (512 MB RAM, 1 worker). No PyTorch, no
-LangChain. The Next.js frontend comes after this backend is verified; the old
-Streamlit app at the repo root stays frozen until then.
+LangChain. The Vite + React frontend lives in `../frontend`.
 
 ## How it works
 
-- **Public demo:** visitors can list ready documents and chat. Upload/delete
-  are admin-only via the `X-Admin-Token` header.
+- **Per-user documents:** there are no accounts. The browser generates a UUID
+  and sends it as `X-User-Id` on every request. Users upload, list, chat with
+  and delete only their own PDFs (limits: 5 documents per user, 20 MB, 500
+  pages). Other users' documents answer 404, and retrieval filters chunks by
+  owner. This is a soft boundary, not authentication: anyone holding a UUID
+  can act as that user.
 - **Durable ingestion:** an upload stores the PDF bytes + a job row in
   Postgres and returns immediately. A worker thread in the same process
   claims jobs (`SELECT ... FOR UPDATE SKIP LOCKED`), parses with pypdf,
@@ -25,7 +28,7 @@ Streamlit app at the repo root stays frozen until then.
   as `[1]`, `[2]` matching the returned citations (title, page, excerpt,
   score). Medical safety: grounded-only prompt, no definitive
   diagnosis/dosage, emergency red-flag guidance, disclaimer on every answer.
-- **Rate limiting:** in-memory per-IP limits on chat and admin endpoints
+- **Rate limiting:** in-memory per-IP limits on chat and upload endpoints
   (single free instance, so no shared store needed).
 
 ## API summary
@@ -34,13 +37,12 @@ Streamlit app at the repo root stays frozen until then.
 |---|---|---|---|
 | GET | `/health` | – | Liveness (Render health check) |
 | GET | `/ready` | – | Readiness (checks DB) |
-| GET | `/api/documents` | – | Ready documents metadata |
-| POST | `/api/chat` | – | `{message, history[]}` → answer + citations |
-| POST | `/api/chat/stream` | – | SSE events: `citations`, `token`*, `done`/`error` |
-| POST | `/api/admin/documents` | `X-Admin-Token` | Upload PDF (≤20 MB, ≤500 pages), deduped by sha256 |
-| GET | `/api/admin/documents/{id}` | `X-Admin-Token` | Document + latest job status |
-| GET | `/api/admin/jobs/{id}` | `X-Admin-Token` | Ingestion job status |
-| DELETE | `/api/admin/documents/{id}` | `X-Admin-Token` | Delete document + chunks + jobs |
+| GET | `/api/documents` | `X-User-Id` | Own documents (any status) |
+| POST | `/api/chat` | `X-User-Id` | `{message, history[]}` → answer + citations |
+| POST | `/api/chat/stream` | `X-User-Id` | SSE events: `citations`, `token`*, `done`/`error` |
+| POST | `/api/documents` | `X-User-Id` | Upload PDF; deduped per user by sha256; 409 at the document cap; 429 per-IP rate limit |
+| GET | `/api/documents/{id}` | `X-User-Id` | Own document + latest job status (poll until `ready`) |
+| DELETE | `/api/documents/{id}` | `X-User-Id` | Delete own document + chunks + jobs |
 
 Interactive docs at `/docs` when running.
 
@@ -65,11 +67,11 @@ cache; in Docker it is baked into the image instead.
 Upload a document:
 
 ```bash
-curl -X POST http://localhost:8000/api/admin/documents \
-  -H "X-Admin-Token: $ADMIN_TOKEN" \
-  -F "file=@medical-guide.pdf"
-curl http://localhost:8000/api/admin/documents/<document_id> \
-  -H "X-Admin-Token: $ADMIN_TOKEN"   # poll until status=ready
+UID=$(python -c "import uuid;print(uuid.uuid4())")
+curl -X POST http://localhost:8000/api/documents \
+  -H "X-User-Id: $UID" -F "file=@medical-guide.pdf"
+curl http://localhost:8000/api/documents/<document_id> \
+  -H "X-User-Id: $UID"   # poll until status=ready
 ```
 
 ## Environment variables
@@ -79,10 +81,11 @@ curl http://localhost:8000/api/admin/documents/<document_id> \
 | `DATABASE_URL` | yes (prod) | Neon string with `sslmode=require`; `postgres://` is normalized automatically |
 | `GROQ_API_KEY` | yes | Groq free-tier key |
 | `GROQ_MODEL` | no | Default `openai/gpt-oss-20b` |
-| `ADMIN_TOKEN` | yes | Long random string; admin endpoints return 503 if unset |
 | `CORS_ORIGINS` | yes (prod) | Comma-separated frontend origins, e.g. `https://medibot.vercel.app` |
 | `WORKER_ENABLED` | no | Default `true` |
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` | no | Defaults 20 / 500 |
+| `MAX_DOCS_PER_USER` | no | Default 5 |
+| `UPLOAD_RATE_LIMIT` / `UPLOAD_RATE_WINDOW_SECONDS` | no | Per-IP uploads, default 5 per 3600 s |
 | `SIMILARITY_THRESHOLD` / `TOP_K` | no | Defaults 0.35 / 5 |
 
 See `.env.example`. Never commit a real `.env`.
@@ -104,11 +107,11 @@ real Postgres (local compose or Neon), which is the known test gap.
 1. **Neon:** create a free project, copy the pooled connection string.
 2. **Render:** New → Blueprint → this repo (`render.yaml` at repo root), or a
    Docker web service with root `backend/`. Plan: **Free**. Set
-   `DATABASE_URL`, `GROQ_API_KEY`, `ADMIN_TOKEN`, `CORS_ORIGINS` in the
+   `DATABASE_URL`, `GROQ_API_KEY`, `CORS_ORIGINS` in the
    dashboard. Migrations run at container boot; the embedding model is baked
    into the image.
-3. Smoke test: `GET /health`, upload a real medical PDF with the admin
-   token, poll until `ready`, ask a question via `/api/chat/stream`.
+3. Smoke test: `GET /health`, upload a real medical PDF with an
+   `X-User-Id`, poll until `ready`, ask a question via `/api/chat/stream`.
 
 ### Free-tier catches (honest list)
 

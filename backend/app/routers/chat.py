@@ -11,6 +11,7 @@ from app.deps import (
     get_db,
     get_embeddings_service,
     get_llm_service,
+    get_owner_id,
     get_settings_dep,
     rate_limit_chat,
 )
@@ -33,10 +34,11 @@ def chat(
     embeddings: Embeddings = Depends(get_embeddings_service),
     llm: LLM = Depends(get_llm_service),
     settings: Settings = Depends(get_settings_dep),
+    owner_id: str = Depends(get_owner_id),
 ) -> ChatResponse:
     try:
         result = answer_question(
-            db, embeddings, llm, settings, payload.message, payload.history
+            db, embeddings, llm, settings, owner_id, payload.message, payload.history
         )
     except LLMError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
@@ -50,10 +52,11 @@ def chat_stream(
     embeddings: Embeddings = Depends(get_embeddings_service),
     llm: LLM = Depends(get_llm_service),
     settings: Settings = Depends(get_settings_dep),
+    owner_id: str = Depends(get_owner_id),
 ) -> StreamingResponse:
     def events():
         for event in stream_answer(
-            db, embeddings, llm, settings, payload.message, payload.history
+            db, embeddings, llm, settings, owner_id, payload.message, payload.history
         ):
             yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 

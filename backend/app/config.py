@@ -1,8 +1,8 @@
 """Environment-based configuration (pydantic-settings).
 
 All secrets come from the environment. Nothing sensitive has a real default:
-if ADMIN_TOKEN / GROQ_API_KEY are unset, the corresponding features refuse
-to run instead of falling back to a guessable value.
+if GROQ_API_KEY is unset, chat refuses to run instead of falling back to a
+guessable value.
 """
 
 from functools import lru_cache
@@ -24,10 +24,9 @@ class Settings(BaseSettings):
 
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-20b"
-    admin_token: str | None = None
 
-    # Comma-separated list of allowed browser origins (the Next.js frontend).
-    cors_origins: str = "http://localhost:3000"
+    # Comma-separated list of allowed browser origins (the Vite frontend).
+    cors_origins: str = "http://localhost:5173"
 
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = 384
@@ -40,6 +39,7 @@ class Settings(BaseSettings):
     # Upload / ingestion caps (protect the 1 GB Neon free tier + 512 MB RAM)
     max_upload_mb: int = 20
     max_pdf_pages: int = 500
+    max_docs_per_user: int = 5
     chunk_size: int = 800
     chunk_overlap: int = 120
     worker_enabled: bool = True
@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     # Rate limits (per IP, in-memory; single free instance so this is enough)
     chat_rate_limit: int = 20
     chat_rate_window_seconds: int = 60
-    admin_rate_limit: int = 30
-    admin_rate_window_seconds: int = 60
+    upload_rate_limit: int = 5
+    upload_rate_window_seconds: int = 3600
 
     @field_validator("database_url")
     @classmethod

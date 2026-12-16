@@ -1,6 +1,6 @@
-"""FastAPI dependencies: settings, DB session, services, auth, rate limits."""
+"""FastAPI dependencies: settings, DB session, services, owner id, rate limits."""
 
-import hmac
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -50,15 +50,18 @@ def get_llm_service(request: Request) -> LLM:
     return service
 
 
-def require_admin(
-    request: Request,
-    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
-) -> None:
-    settings: Settings = request.app.state.settings
-    if not settings.admin_token:
-        raise HTTPException(503, "Admin endpoints are not configured on the server.")
-    if not x_admin_token or not hmac.compare_digest(x_admin_token, settings.admin_token):
-        raise HTTPException(401, "Invalid or missing admin token.")
+_USER_ID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
+)
+
+
+def get_owner_id(
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> str:
+    """Anonymous owner scope: a client-generated UUID, normalized to lowercase."""
+    if not x_user_id or not _USER_ID_RE.match(x_user_id):
+        raise HTTPException(400, "Missing or invalid X-User-Id header.")
+    return x_user_id.lower()
 
 
 class RateLimiter:
@@ -99,7 +102,7 @@ def rate_limit_chat(request: Request) -> None:
                 settings.chat_rate_window_seconds)
 
 
-def rate_limit_admin(request: Request) -> None:
+def rate_limit_upload(request: Request) -> None:
     settings: Settings = request.app.state.settings
-    _rate_limit(request, "admin", settings.admin_rate_limit,
-                settings.admin_rate_window_seconds)
+    _rate_limit(request, "upload", settings.upload_rate_limit,
+                settings.upload_rate_window_seconds)

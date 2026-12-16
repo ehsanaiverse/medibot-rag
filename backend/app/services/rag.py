@@ -94,18 +94,18 @@ def build_messages(message: str, history: list[HistoryMessage],
 
 
 def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
-              message: str) -> list[RetrievedChunk]:
+              owner_id: str, message: str) -> list[RetrievedChunk]:
     query_embedding = embeddings.embed_query(message)
     return search_chunks(
-        db, query_embedding, top_k=settings.top_k,
+        db, owner_id, query_embedding, top_k=settings.top_k,
         threshold=settings.similarity_threshold,
     )
 
 
 def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
-                    settings: Settings, message: str,
+                    settings: Settings, owner_id: str, message: str,
                     history: list[HistoryMessage]) -> dict:
-    retrieved = _retrieve(db, embeddings, settings, message)
+    retrieved = _retrieve(db, embeddings, settings, owner_id, message)
     emergency = detect_emergency(message)
     if not retrieved:
         # Honest no-information path: never call the LLM without context.
@@ -128,11 +128,11 @@ def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
 
 
 def stream_answer(db: Session, embeddings: Embeddings, llm: LLM,
-                  settings: Settings, message: str,
+                  settings: Settings, owner_id: str, message: str,
                   history: list[HistoryMessage]) -> Iterator[dict]:
     """Yield SSE-ready event dicts: citations, token*, done | error."""
     try:
-        retrieved = _retrieve(db, embeddings, settings, message)
+        retrieved = _retrieve(db, embeddings, settings, owner_id, message)
     except Exception:
         yield {"type": "error", "message": "Search failed. Please retry."}
         return

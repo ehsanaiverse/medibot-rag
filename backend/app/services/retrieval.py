@@ -1,7 +1,7 @@
 """Vector retrieval: pgvector cosine search in production.
 
 On SQLite (tests / local boot) the same contract is served by in-Python
-cosine similarity over ready documents' chunks.
+cosine similarity over the owner's ready documents' chunks.
 """
 
 import math
@@ -34,6 +34,7 @@ def _cosine(a: list[float], b: list[float]) -> float:
 
 def search_chunks(
     db: Session,
+    owner_id: str,
     query_embedding: list[float],
     top_k: int = 5,
     threshold: float = 0.35,
@@ -44,7 +45,7 @@ def search_chunks(
         stmt = (
             select(Chunk, Document, (1 - distance).label("score"))
             .join(Document, Document.id == Chunk.document_id)
-            .where(Document.status == "ready")
+            .where(Document.status == "ready", Document.owner_id == owner_id)
             .order_by(distance)
             .limit(top_k)
         )
@@ -64,7 +65,7 @@ def search_chunks(
         stmt = (
             select(Chunk, Document)
             .join(Document, Document.id == Chunk.document_id)
-            .where(Document.status == "ready")
+            .where(Document.status == "ready", Document.owner_id == owner_id)
         )
         results = [
             RetrievedChunk(

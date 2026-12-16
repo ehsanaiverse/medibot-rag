@@ -16,7 +16,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -90,11 +90,20 @@ def validate_pdf(data: bytes, settings: Settings) -> int:
 
 
 def create_document_job(
-    db: Session, filename: str, data: bytes, page_count: int
+    db: Session, owner_id: str, filename: str, data: bytes, page_count: int,
+    max_docs: int,
 ) -> tuple[Document, IngestionJob | None, bool]:
-    """Create document + job, deduping by sha256. Returns (doc, job, duplicate)."""
+    """Create document + job, deduping by (owner, sha256).
+
+    Returns (doc, job, duplicate). Raises UploadValidationError(409) when the
+    owner already holds max_docs documents and this PDF is new.
+    """
     sha256 = hashlib.sha256(data).hexdigest()
-    existing = db.scalar(select(Document).where(Document.sha256 == sha256))
+    existing = db.scalar(
+        select(Document).where(
+            Document.owner_id == owner_id, Document.sha256 == sha256
+        )
+    )
     if existing is not None and existing.status in ("ready", "pending", "processing"):
         latest_job = db.scalar(
             select(IngestionJob)
@@ -114,7 +123,16 @@ def create_document_job(
         db.refresh(job)
         return existing, job, False
 
+    owned = db.scalar(
+        select(func.count()).select_from(Document).where(Document.owner_id == owner_id)
+    )
+    if (owned or 0) >= max_docs:
+        raise UploadValidationError(
+            f"Document limit reached ({max_docs}). Delete one to upload another.", 409
+        )
+
     document = Document(
+        owner_id=owner_id,
         filename=filename,
         title=title_from_filename(filename),
         sha256=sha256,

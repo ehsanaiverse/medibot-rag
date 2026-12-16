@@ -17,7 +17,10 @@ from app.deps import get_embeddings_service, get_llm_service
 from app.main import create_app
 from app.models import Chunk, Document
 
-ADMIN_TOKEN = "test-admin-token"
+USER_A = "11111111-1111-4111-8111-111111111111"
+USER_B = "22222222-2222-4222-8222-222222222222"
+HEADERS_A = {"X-User-Id": USER_A}
+HEADERS_B = {"X-User-Id": USER_B}
 
 
 class FakeEmbeddings:
@@ -73,9 +76,8 @@ def make_client(tmp_path):
         settings = Settings(
             database_url=f"sqlite:///{tmp_path}/test{counter['n']}.db",
             groq_api_key="test-key",
-            admin_token=ADMIN_TOKEN,
             worker_enabled=False,
-            cors_origins="http://localhost:3000",
+            cors_origins="http://localhost:5173",
             **overrides,
         )
         Base.metadata.create_all(get_engine(settings.database_url))
@@ -94,13 +96,15 @@ def client_bundle(make_client):
     return make_client()
 
 
-def seed_ready_document(settings: Settings) -> Document:
+def seed_ready_document(settings: Settings, owner_id: str = USER_A,
+                        sha256: str = "a" * 64) -> Document:
     factory = get_session_factory(settings.database_url)
     with factory() as db:
         doc = Document(
+            owner_id=owner_id,
             filename="diabetes-guide.pdf",
             title="Diabetes Guide",
-            sha256="a" * 64,
+            sha256=sha256,
             page_count=3,
             chunk_count=1,
             status="ready",

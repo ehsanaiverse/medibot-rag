@@ -1,8 +1,16 @@
 import json
 
-from tests.conftest import ADMIN_TOKEN, make_pdf_bytes, seed_ready_document
+from tests.conftest import (
+    HEADERS_A, HEADERS_B, USER_A, USER_B, make_pdf_bytes, seed_ready_document,
+)
 
-ADMIN = {"X-Admin-Token": ADMIN_TOKEN}
+
+def _upload(client, headers, pdf=None, name="guide.pdf"):
+    pdf = pdf if pdf is not None else make_pdf_bytes()
+    return client.post(
+        "/api/documents", files={"file": (name, pdf, "application/pdf")},
+        headers=headers,
+    )
 
 
 def test_health_and_ready(client_bundle):
@@ -13,80 +21,105 @@ def test_health_and_ready(client_bundle):
     assert ready.json()["database"] == "ok"
 
 
-def test_public_documents_only_ready(client_bundle):
+def test_user_id_required_and_validated(client_bundle):
+    client, _s, _e, _l = client_bundle
+    assert client.get("/api/documents").status_code == 400
+    assert client.get("/api/documents", headers={"X-User-Id": "nope"}).status_code == 400
+    assert client.post("/api/chat", json={"message": "hi"}).status_code == 400
+    assert _upload(client, {}).status_code == 400
+
+
+def test_list_documents_scoped_to_owner(client_bundle):
     client, settings, _emb, _llm = client_bundle
-    assert client.get("/api/documents").json() == []
-    seed_ready_document(settings)
-    docs = client.get("/api/documents").json()
+    assert client.get("/api/documents", headers=HEADERS_A).json() == []
+    seed_ready_document(settings, owner_id=USER_A)
+    docs = client.get("/api/documents", headers=HEADERS_A).json()
     assert len(docs) == 1
     assert docs[0]["title"] == "Diabetes Guide"
-    assert docs[0]["status"] == "ready"
+    assert client.get("/api/documents", headers=HEADERS_B).json() == []
 
 
-def test_admin_guard(client_bundle):
+def test_upload_validation_duplicate_status_delete(client_bundle):
     client, _settings, _emb, _llm = client_bundle
-    pdf = make_pdf_bytes()
-    files = {"file": ("guide.pdf", pdf, "application/pdf")}
-    assert client.post("/api/admin/documents", files=files).status_code == 401
-    files = {"file": ("guide.pdf", pdf, "application/pdf")}
-    wrong = client.post("/api/admin/documents", files=files,
-                        headers={"X-Admin-Token": "wrong"})
-    assert wrong.status_code == 401
-
-
-def test_upload_validation_and_duplicate(client_bundle):
-    client, _settings, _emb, _llm = client_bundle
-    bad = client.post(
-        "/api/admin/documents",
-        files={"file": ("notes.pdf", b"not a pdf at all", "application/pdf")},
-        headers=ADMIN,
-    )
+    bad = _upload(client, HEADERS_A, pdf=b"not a pdf at all", name="notes.pdf")
     assert bad.status_code == 422
 
     pdf = make_pdf_bytes()
-    ok = client.post(
-        "/api/admin/documents",
-        files={"file": ("diabetes-guide.pdf", pdf, "application/pdf")},
-        headers=ADMIN,
-    )
+    ok = _upload(client, HEADERS_A, pdf=pdf)
     assert ok.status_code == 202
     body = ok.json()
-    assert body["duplicate"] is False
-    assert body["status"] == "pending"
-    assert body["job_id"]
+    assert body["duplicate"] is False and body["status"] == "pending"
 
-    again = client.post(
-        "/api/admin/documents",
-        files={"file": ("diabetes-guide.pdf", pdf, "application/pdf")},
-        headers=ADMIN,
-    )
+    again = _upload(client, HEADERS_A, pdf=pdf)
     assert again.json()["duplicate"] is True
     assert again.json()["document_id"] == body["document_id"]
 
-    status = client.get(f"/api/admin/documents/{body['document_id']}", headers=ADMIN)
+    url = f"/api/documents/{body['document_id']}"
+    status = client.get(url, headers=HEADERS_A)
     assert status.status_code == 200
     assert status.json()["latest_job"]["status"] == "pending"
+    assert client.delete(url, headers=HEADERS_A).json()["deleted"] is True
+    assert client.get(url, headers=HEADERS_A).status_code == 404
 
-    deleted = client.delete(f"/api/admin/documents/{body['document_id']}", headers=ADMIN)
-    assert deleted.json()["deleted"] is True
-    assert client.get(
-        f"/api/admin/documents/{body['document_id']}", headers=ADMIN
+
+def test_dedupe_is_per_user(client_bundle):
+    client, _s, _e, _l = client_bundle
+    pdf = make_pdf_bytes()
+    a = _upload(client, HEADERS_A, pdf=pdf).json()
+    b = _upload(client, HEADERS_B, pdf=pdf)
+    assert b.status_code == 202
+    assert b.json()["duplicate"] is False
+    assert b.json()["document_id"] != a["document_id"]
+
+
+def test_other_users_document_is_404_for_status_and_delete(client_bundle):
+    client, _s, _e, _l = client_bundle
+    doc_id = _upload(client, HEADERS_A).json()["document_id"]
+    url = f"/api/documents/{doc_id}"
+    assert client.get(url, headers=HEADERS_B).status_code == 404
+    assert client.delete(url, headers=HEADERS_B).status_code == 404
+    assert client.get(url, headers=HEADERS_A).status_code == 200  # still there
+
+
+def test_document_limit_per_user(make_client):
+    client, _s, _e, _l = make_client(max_docs_per_user=2, upload_rate_limit=50)
+    for pages in (1, 2):
+        assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(pages)).status_code == 202
+    over = _upload(client, HEADERS_A, pdf=make_pdf_bytes(3))
+    assert over.status_code == 409
+    # A duplicate of an existing doc is not "new", and other users are unaffected.
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(1)).json()["duplicate"] is True
+    assert _upload(client, HEADERS_B, pdf=make_pdf_bytes(3)).status_code == 202
+    # Deleting frees a slot.
+    first = client.get("/api/documents", headers=HEADERS_A).json()[0]["id"]
+    client.delete(f"/api/documents/{first}", headers=HEADERS_A)
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(3)).status_code == 202
+
+
+def test_upload_rate_limit_per_ip(make_client):
+    client, _s, _e, _l = make_client(upload_rate_limit=2, max_docs_per_user=50)
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(1)).status_code == 202
+    assert _upload(client, HEADERS_B, pdf=make_pdf_bytes(2)).status_code == 202
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(3)).status_code == 429
+
+
+def test_admin_routes_are_gone(client_bundle):
+    client, _s, _e, _l = client_bundle
+    assert client.post(
+        "/api/admin/documents",
+        files={"file": ("g.pdf", make_pdf_bytes(), "application/pdf")},
     ).status_code == 404
 
 
 def test_upload_oversize_rejected(make_client):
     client, _settings, _emb, _llm = make_client(max_upload_mb=0)
-    response = client.post(
-        "/api/admin/documents",
-        files={"file": ("guide.pdf", make_pdf_bytes(), "application/pdf")},
-        headers=ADMIN,
-    )
-    assert response.status_code == 413
+    assert _upload(client, HEADERS_A).status_code == 413
 
 
 def test_chat_no_context_never_calls_llm(client_bundle):
     client, _settings, _emb, fake_llm = client_bundle
-    response = client.post("/api/chat", json={"message": "What is diabetes?"})
+    response = client.post("/api/chat", json={"message": "What is diabetes?"},
+                           headers=HEADERS_A)
     assert response.status_code == 200
     body = response.json()
     assert body["grounded"] is False
@@ -97,20 +130,20 @@ def test_chat_no_context_never_calls_llm(client_bundle):
 
 def test_chat_emergency_without_context(client_bundle):
     client, _settings, _emb, fake_llm = client_bundle
-    response = client.post("/api/chat", json={"message": "I have chest pain"})
+    response = client.post("/api/chat", json={"message": "I have chest pain"},
+                           headers=HEADERS_A)
     assert "emergency" in response.json()["answer"].lower()
     assert fake_llm.calls == []
 
 
 def test_chat_happy_path_with_citations(client_bundle):
     client, settings, _emb, fake_llm = client_bundle
-    seed_ready_document(settings)
+    seed_ready_document(settings, owner_id=USER_A)
     response = client.post(
         "/api/chat",
-        json={
-            "message": "What is diabetes?",
-            "history": [{"role": "user", "content": "Hello"}],
-        },
+        json={"message": "What is diabetes?",
+              "history": [{"role": "user", "content": "Hello"}]},
+        headers=HEADERS_A,
     )
     assert response.status_code == 200
     body = response.json()
@@ -122,11 +155,22 @@ def test_chat_happy_path_with_citations(client_bundle):
     assert len(fake_llm.calls) == 1
 
 
+def test_chat_cannot_retrieve_other_users_documents(client_bundle):
+    client, settings, _emb, fake_llm = client_bundle
+    seed_ready_document(settings, owner_id=USER_A)
+    response = client.post("/api/chat", json={"message": "What is diabetes?"},
+                           headers=HEADERS_B)
+    assert response.json()["grounded"] is False
+    assert response.json()["citations"] == []
+    assert fake_llm.calls == []
+
+
 def test_chat_stream_events(client_bundle):
     client, settings, _emb, _llm = client_bundle
-    seed_ready_document(settings)
+    seed_ready_document(settings, owner_id=USER_A)
     with client.stream("POST", "/api/chat/stream",
-                       json={"message": "What is diabetes?"}) as response:
+                       json={"message": "What is diabetes?"},
+                       headers=HEADERS_A) as response:
         assert response.status_code == 200
         events = [
             json.loads(line[len("data: "):])
@@ -140,8 +184,20 @@ def test_chat_stream_events(client_bundle):
     assert events[-1]["type"] == "done"
 
 
+def test_chat_stream_isolated_per_user(client_bundle):
+    client, settings, _emb, _llm = client_bundle
+    seed_ready_document(settings, owner_id=USER_A)
+    with client.stream("POST", "/api/chat/stream",
+                       json={"message": "What is diabetes?"},
+                       headers=HEADERS_B) as response:
+        events = [json.loads(l[6:]) for l in response.iter_lines() if l.startswith("data: ")]
+    assert events[0]["citations"] == [] and events[0]["grounded"] is False
+
+
 def test_chat_rate_limit(make_client):
     client, _settings, _emb, _llm = make_client(chat_rate_limit=2)
     for _ in range(2):
-        assert client.post("/api/chat", json={"message": "hi"}).status_code == 200
-    assert client.post("/api/chat", json={"message": "hi"}).status_code == 429
+        assert client.post("/api/chat", json={"message": "hi"},
+                           headers=HEADERS_A).status_code == 200
+    assert client.post("/api/chat", json={"message": "hi"},
+                       headers=HEADERS_A).status_code == 429

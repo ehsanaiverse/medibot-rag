@@ -1,4 +1,4 @@
-# MediBot backend on Render Free. Frontend (Next.js/Vercel) comes later.
+# MediBot backend on Render Free. Frontend (Vite static site, e.g. Vercel) is hosted separately.
 # Secrets are sync:false — set them in the Render dashboard, never in git.
 services:
   - type: web
@@ -15,8 +15,6 @@ services:
         sync: false # Neon Postgres connection string (sslmode=require)
       - key: GROQ_API_KEY
         sync: false
-      - key: ADMIN_TOKEN
-        sync: false # long random string; guards upload/delete
       - key: CORS_ORIGINS
         sync: false # e.g. https://your-frontend.vercel.app
       - key: WORKER_ENABLED
