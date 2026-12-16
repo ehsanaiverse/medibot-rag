@@ -39,6 +39,10 @@ export interface JobOut {
   document_id: string;
   status: string;
   attempts: number;
+  /** queued | extracting | chunking | embedding | finalizing | ready (kept on failure) */
+  stage: string;
+  /** overall percent 0-100 */
+  progress: number;
   error: string | null;
   created_at: string;
   updated_at: string;
@@ -47,6 +51,25 @@ export interface JobOut {
 export interface DocumentStatusOut {
   document: DocumentOut;
   latest_job: JobOut | null;
+}
+
+export interface UploadItem {
+  id: string;
+  name: string;
+  /** bytes; null for an in-flight document discovered after a reload */
+  size: number | null;
+  /** kept for Retry; null when discovered after a reload */
+  file: File | null;
+  phase: "uploading" | "processing" | "ready" | "failed";
+  uploadPct: number;
+  docId: string | null;
+  stage: string;
+  progress: number;
+  error: string | null;
+  /** index (0-3) of the step that failed; null when the upload itself failed */
+  failedStep: number | null;
+  /** ready cards shrink to one line before disappearing */
+  collapsed: boolean;
 }
 
 export type ReplyKind = "grounded" | "no_match" | "smalltalk";

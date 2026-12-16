@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Composer from "./components/Composer";
+import IngestStack from "./components/IngestStack";
 import Message from "./components/Message";
 import Sidebar from "./components/Sidebar";
 import { Logo, SidebarIcon, TrashIcon, Wordmark } from "./components/icons";
@@ -93,7 +94,8 @@ export default function App() {
         </div>
 
         <Composer
-          busy={chats.busy} uploading={docs.uploading} notice={docs.notice}
+          busy={chats.busy} notice={docs.notice}
+          cards={<IngestStack uploads={docs.uploads} onDismiss={docs.dismissUpload} onRetry={docs.retryUpload} />}
           onSend={chats.send} onStop={chats.stop} onAttach={(f) => void docs.upload(f)}
           onDismissNotice={docs.dismissNotice} focusKey={chats.activeId}
         />

@@ -40,16 +40,55 @@ export async function listDocuments(signal?: AbortSignal): Promise<DocumentOut[]
   return (await res.json()) as DocumentOut[];
 }
 
-export async function uploadDocument(file: File): Promise<UploadResponse> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch(`${API_BASE_URL}/api/documents`, {
-    method: "POST",
-    headers: headers(),
-    body: form,
+/**
+ * Upload with REAL byte progress. fetch() cannot report upload progress, so
+ * this uses XMLHttpRequest. Rejects with ApiError, or AbortError on cancel.
+ */
+export function uploadDocumentWithProgress(
+  file: File,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal,
+): Promise<UploadResponse> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_URL}/api/documents`);
+    xhr.setRequestHeader("X-User-Id", getUserId());
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        onProgress(Math.min(100, Math.round((e.loaded * 100) / e.total)));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as UploadResponse);
+        } catch {
+          reject(new ApiError(xhr.status, "Unexpected response from the server."));
+        }
+        return;
+      }
+      let detail = `Request failed (${xhr.status})`;
+      try {
+        const body = JSON.parse(xhr.responseText) as { detail?: unknown };
+        if (typeof body.detail === "string") detail = body.detail;
+      } catch {
+        // non-JSON error body
+      }
+      reject(new ApiError(xhr.status, detail));
+    };
+    xhr.onerror = () =>
+      reject(new ApiError(0, "Upload failed. The backend may be waking up; please retry."));
+    xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", () => xhr.abort(), { once: true });
+
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
   });
-  if (!res.ok) throw await errorFromResponse(res);
-  return (await res.json()) as UploadResponse;
 }
 
 export async function getDocumentStatus(id: string): Promise<DocumentStatusOut> {

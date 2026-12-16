@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Notice } from "../hooks/useDocuments";
 import { ArrowUpIcon, PaperclipIcon, StopIcon, XIcon } from "./icons";
 
 interface Props {
   busy: boolean;
-  uploading: boolean;
+  /** ingestion progress cards, rendered above the message box */
+  cards?: ReactNode;
   notice: Notice | null;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -14,7 +15,7 @@ interface Props {
 }
 
 export default function Composer({
-  busy, uploading, notice, onSend, onStop, onAttach, onDismissNotice, focusKey,
+  busy, cards, notice, onSend, onStop, onAttach, onDismissNotice, focusKey,
 }: Props) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -41,6 +42,7 @@ export default function Composer({
   return (
     <div className="px-4 pb-3 pt-2">
       <div className="mx-auto w-full max-w-3xl">
+        {cards}
         {notice && (
           <div role="status"
             className={`mb-2 flex items-start justify-between gap-3 rounded-xl px-3.5 py-2 text-sm ${
@@ -76,10 +78,10 @@ export default function Composer({
                 if (f) onAttach(f);
                 e.target.value = "";
               }} />
-            <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading}
+            <button type="button" onClick={() => fileRef.current?.click()}
               aria-label="Attach a PDF" title="Attach a PDF"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-ink disabled:opacity-50">
-              <PaperclipIcon className={uploading ? "h-5 w-5 animate-pulse" : "h-5 w-5"} />
+              className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-ink">
+              <PaperclipIcon className="h-5 w-5" />
             </button>
             {busy ? (
               <button type="button" onClick={onStop} aria-label="Stop generating"
