@@ -67,7 +67,7 @@ export default function Composer({
               }
             }}
             placeholder="Ask MediBot about your documents"
-            className="block max-h-[200px] w-full resize-none bg-transparent px-2.5 pb-1 pt-1.5 text-[15.5px] placeholder:text-muted focus:outline-none"
+            className="composer-input block max-h-[200px] w-full resize-none px-2.5 pb-1 pt-1.5 text-[15.5px] placeholder:text-muted"
           />
           <div className="mt-1 flex items-center justify-between">
             <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="hidden"

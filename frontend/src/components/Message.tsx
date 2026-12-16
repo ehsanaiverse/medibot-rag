@@ -100,11 +100,6 @@ export default function Message({ message, onRetry }: { message: ChatMessage; on
         <span className="ml-1 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" aria-hidden="true" />
       )}
       <Sources message={message} />
-      {message.grounded === false && message.content && !message.streaming && (
-        <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-xs">
-          No matching passage was found in your documents for this question.
-        </p>
-      )}
       {message.error && (
         <div className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
           {message.error}

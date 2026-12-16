@@ -49,9 +49,11 @@ export interface DocumentStatusOut {
   latest_job: JobOut | null;
 }
 
+export type ReplyKind = "grounded" | "no_match" | "smalltalk";
+
 /** SSE events from POST /api/chat/stream. */
 export type ChatStreamEvent =
-  | { type: "citations"; citations: Citation[]; grounded: boolean }
+  | { type: "citations"; citations: Citation[]; grounded: boolean; kind?: ReplyKind }
   | { type: "token"; content: string }
   | { type: "done"; disclaimer: string }
   | { type: "error"; message: string; status_code?: number };
@@ -62,6 +64,7 @@ export interface ChatMessage {
   content: string;
   citations?: Citation[];
   grounded?: boolean;
+  kind?: ReplyKind;
   disclaimer?: string;
   error?: string;
   streaming?: boolean;

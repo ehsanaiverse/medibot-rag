@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, streamChat } from "../lib/api";
 import {
-  HISTORY_LIMIT, loadActiveId, loadChats, newId, saveActiveId, saveChats, titleFrom,
+  loadActiveId, loadChats, newId, saveActiveId, saveChats, successfulHistory, titleFrom,
 } from "../lib/storage";
-import type { Chat, ChatMessage, HistoryMessage } from "../lib/types";
+import type { Chat, ChatMessage } from "../lib/types";
 
 const WAKING_AFTER_MS = 6000;
 
@@ -17,7 +17,7 @@ export function useChats() {
   const [waking, setWaking] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Persist settled messages only (never an in-flight stream).
+  // Persist everything; errored/interrupted replies stay so they can be retried.
   useEffect(() => saveChats(chats), [chats]);
   useEffect(() => saveActiveId(activeId), [activeId]);
 
@@ -40,21 +40,18 @@ export function useChats() {
   );
 
   const runStream = useCallback(
-    async (chatId: string, question: string, historyBase: ChatMessage[]) => {
-      const assistantId = newId();
+    async (chatId: string, question: string, historyBase: ChatMessage[], retryId?: string) => {
+      const assistantId = retryId ?? newId();
+      const fresh: ChatMessage = { id: assistantId, role: "assistant", content: "", streaming: true };
       setChats((prev) =>
-        prev.map((c) =>
-          c.id === chatId
-            ? {
-                ...c,
-                updatedAt: Date.now(),
-                messages: [
-                  ...c.messages,
-                  { id: assistantId, role: "assistant", content: "", streaming: true },
-                ],
-              }
-            : c,
-        ),
+        prev.map((c) => {
+          if (c.id !== chatId) return c;
+          // Retry resets the failed reply in place so it keeps its position.
+          const messages = retryId
+            ? c.messages.map((m) => (m.id === retryId ? fresh : m))
+            : [...c.messages, fresh];
+          return { ...c, updatedAt: Date.now(), messages };
+        }),
       );
       setBusy(true);
       setWaking(false);
@@ -64,10 +61,8 @@ export function useChats() {
       // Free-tier backend sleeps when idle; warn if the first event is slow.
       const wakeTimer = setTimeout(() => setWaking(true), WAKING_AFTER_MS);
 
-      const history: HistoryMessage[] = historyBase
-        .filter((m) => m.content && !m.error)
-        .slice(-HISTORY_LIMIT)
-        .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+      // Failed/interrupted turns are never sent to the backend.
+      const history = successfulHistory(historyBase);
       const patch = (fn: (m: ChatMessage) => ChatMessage) => patchMessage(chatId, assistantId, fn);
 
       try {
@@ -78,7 +73,9 @@ export function useChats() {
             clearTimeout(wakeTimer);
             setWaking(false);
             if (event.type === "citations") {
-              patch((m) => ({ ...m, citations: event.citations, grounded: event.grounded }));
+              patch((m) => ({
+                ...m, citations: event.citations, grounded: event.grounded, kind: event.kind,
+              }));
             } else if (event.type === "token") {
               patch((m) => ({ ...m, content: m.content + event.content }));
             } else if (event.type === "done") {
@@ -92,7 +89,11 @@ export function useChats() {
         patch((m) => ({ ...m, streaming: false }));
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
-          patch((m) => ({ ...m, streaming: false, content: m.content || "Stopped." }));
+          // Keep a partial answer; with nothing received, offer a retry.
+          patch((m) => ({
+            ...m, streaming: false,
+            error: m.content ? undefined : "Stopped before a reply arrived.",
+          }));
         } else {
           const message =
             err instanceof ApiError
@@ -152,12 +153,7 @@ export function useChats() {
       const question = active.messages[userIdx].content;
       const historyBase = active.messages.slice(0, userIdx);
       const chatId = active.id;
-      setChats((prev) =>
-        prev.map((c) =>
-          c.id === chatId ? { ...c, messages: c.messages.filter((m) => m.id !== failedId) } : c,
-        ),
-      );
-      void runStream(chatId, question, historyBase);
+      void runStream(chatId, question, historyBase, failedId);
     },
     [active, busy, runStream],
   );
