@@ -8,13 +8,6 @@ __pycache__/
 .venv/
 venv/
 
-# FAISS vectorstore (large binary files)
-vectorstore/*.faiss
-vectorstore/*.pkl
-
-# Data (raw PDFs — may be large)
-data/*.pdf
-
 # IDE
 .vscode/
 .idea/
@@ -25,8 +18,7 @@ backend/.env
 
 # Frontend
 frontend/node_modules/
-frontend/.next/
+frontend/dist/
 frontend/.env*.local
-frontend/next-env.d.ts
 
 frontend/AGENTS.md

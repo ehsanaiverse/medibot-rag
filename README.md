@@ -1,207 +1,40 @@
-# MediBot - AI Medical Assistant with RAG
+# MediBot
 
-A production-ready medical chatbot powered by Retrieval-Augmented Generation (RAG), Groq LLM, FAISS vectorstore, and Streamlit. Built with a clean, modular architecture.
+Chat with your own medical PDFs. Upload a document, ask questions, and get answers with `[n]` citations back to the source pages.
 
-## Quick Start
+- **Backend** (`backend/`): FastAPI, Neon Postgres + pgvector, fastembed (ONNX MiniLM), Groq.
+- **Frontend** (`frontend/`): Vite, React, TypeScript, Tailwind.
 
-### Prerequisites
-- Python 3.9+
-- Groq API key (get one at https://console.groq.com)
-- Medical PDF documents
+Each browser gets an anonymous ID (stored in `localStorage`, sent as `X-User-Id`). You only see, search and delete your own documents. There are no accounts.
 
-### Installation
+> MediBot is an information tool, not medical advice. Always consult a clinician.
+
+## Run locally
 
 ```bash
-# Clone repository
-git clone <repo-url>
-cd medibot
-
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install dependencies
+# Backend (needs Postgres with pgvector, e.g. docker compose up -d in backend/)
+cd backend
+cp .env.example .env        # set DATABASE_URL and GROQ_API_KEY
 pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload
 
-# Set up environment
-cp .env.example .env
-# Edit .env and add your GROQ_API_KEY
-```
-
-### Running MediBot
-
-```bash
-# Phase 1: Create vectorstore from PDFs in data/ folder
-python -m src.create_vectorstore
-
-# Phase 2: Test RAG pipeline (optional)
-python -m src.llm_pipeline
-
-# Phase 3: Run Streamlit UI
-streamlit run app.py
-```
-
-## Architecture Overview
-
-MediBot uses a clean, modular architecture with separation of concerns:
-
-### Core Modules
-
-| Module | Purpose |
-|--------|---------|
-| `config.py` | Centralized configuration management |
-| `documents.py` | PDF loading and document handling |
-| `embeddings.py` | Embedding model (HuggingFace) |
-| `llm.py` | LLM initialization (Groq) |
-| `vectorstore.py` | FAISS vectorstore operations |
-| `rag.py` | RAG pipeline and chain building |
-| `ui.py` | Streamlit UI components |
-| `utils.py` | Helper utilities |
-
-### Key Design Patterns
-
-- **Singleton Pattern** - Efficient resource management for embeddings, LLM, and vectorstore
-- **Factory Pattern** - Convenient access to singleton components
-- **Builder Pattern** - RAG chain construction
-- **Manager Pattern** - Centralized component management
-
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed documentation.
-
-## Features
-
-✨ **AI-Powered Medical Q&A**
-- Answers questions based on uploaded medical documents
-- Shows source documents used for each answer
-- Maintains conversation history
-
-🔒 **Privacy & Security**
-- Runs locally with FAISS vectorstore
-- No document data stored externally
-- API calls only through Groq
-
-🎨 **Beautiful UI**
-- Medical-themed dark mode
-- Real-time streaming responses
-- Clean, intuitive interface
-
-⚡ **Fast & Efficient**
-- Lightweight embedding model (all-MiniLM-L6-v2)
-- Fast semantic search with FAISS
-- Optimized chunking strategy
-
-## Project Structure
-
-```
-medibot/
-├── data/                       ← Drop your medical PDFs here
-├── vectorstore/                ← FAISS index will be saved here (Phase 1)
-├── src/
-│   ├── __init__.py
-│   ├── create_vectorstore.py   ← Phase 1 (we'll build next)
-│   └── llm_pipeline.py         ← Phase 2
-├── tests/
-│   ├── __init__.py
-│   └── test_rag.py             ← Phase 4 (unit tests)
-├── app.py                      ← Phase 3 (Streamlit UI)
-├── .env.example                ← Copy → .env and add your GROQ_API_KEY
-├── .gitignore
-├── requirements.txt
-└── README.md
-```
-
-## Usage Examples
-
-### Streamlit UI
-
-```bash
-streamlit run app.py
-```
-
-1. Click "⚡ Load MediBot" in sidebar
-2. Ask your medical question
-3. View answer with source documents
-
-### Command Line
-
-```bash
-python -m src.scripts.test_rag
-```
-
-Interactive CLI for testing RAG pipeline.
-
-### Programmatic
-
-```python
-from src.rag import get_rag_pipeline
-
-pipeline = get_rag_pipeline()
-pipeline.initialize()
-answer, sources = pipeline.query("What is diabetes?")
-print(answer)
+# Frontend
+cd frontend
+cp .env.example .env        # VITE_API_BASE_URL=http://localhost:8000
+npm install
+npm run dev
 ```
 
 ## Configuration
 
-All settings in `src/config.py`:
+Backend variables (see `backend/.env.example`): `DATABASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL`, `CORS_ORIGINS`, `WORKER_ENABLED`, `ENVIRONMENT`.
 
-```python
-# Model settings
-GROQ_MODEL = "llama-3.1-8b-instant"
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+Frontend: `VITE_API_BASE_URL`.
 
-# RAG settings
-CHUNK_SIZE = 500
-CHUNK_OVERLAP = 50
-TOP_K_RESULTS = 3
+## Deploy
 
-# LLM settings
-LLM_TEMPERATURE = 0.2
-LLM_MAX_TOKENS = 512
-```
+- Backend: Render (Docker), configured by `render.yaml`. Set secrets in the Render dashboard.
+- Frontend: any static host (e.g. Vercel). Set `VITE_API_BASE_URL` and add the site origin to the backend's `CORS_ORIGINS`.
 
-Environment variables:
-- `GROQ_API_KEY` - Your Groq API key (required)
-
-## Adding Medical Documents
-
-1. Place PDF files in `data/` folder
-2. Run Phase 1 to create vectorstore:
-   ```bash
-   python -m src.create_vectorstore
-   ```
-3. Run Streamlit app to start querying
-
-## Extending MediBot
-
-The modular architecture makes it easy to extend:
-
-- **Custom embeddings** - Change `EMBEDDING_MODEL` in config
-- **Different LLM** - Replace LLMManager implementation
-- **Custom UI** - Add components to `ui.py`
-- **Additional data sources** - Extend DocumentLoader
-- **Custom prompts** - Modify `RAG_PROMPT_TEMPLATE` in config
-
-## Performance
-
-- **Embedding**: ~100ms per query
-- **Search**: ~50ms for FAISS retrieval
-- **LLM Response**: ~2-5s depending on Groq load
-- **Total**: ~3-7s per query
-
-## Disclaimer
-
-⚠️ MediBot provides information from medical documents only. It is NOT a substitute for professional medical advice. Always consult qualified healthcare professionals for medical decisions.
-
-## Technologies
-
-- **LLM**: Groq (llama-3.1-8b-instant)
-- **Embeddings**: HuggingFace (all-MiniLM-L6-v2)
-- **Vector DB**: FAISS
-- **RAG Framework**: LangChain
-- **UI**: Streamlit
-- **PDF Processing**: PyPDF
-
-
-## Support
-
-For issues, questions, or contributions, please visit the project repository.
+See `backend/README.md` for architecture and API details.
