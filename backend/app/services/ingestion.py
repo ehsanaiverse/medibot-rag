@@ -27,6 +27,12 @@ from app.services.embeddings import Embeddings
 
 logger = logging.getLogger("medibot.ingestion")
 
+# Overall percent per stage. Embedding spans EMBED_START..EMBED_END by batches done.
+PROGRESS_EXTRACTING = 5
+PROGRESS_CHUNKING = 15
+EMBED_START = 15
+EMBED_END = 90
+
 
 class UploadValidationError(ValueError):
     def __init__(self, message: str, status_code: int = 422):
@@ -199,6 +205,8 @@ class IngestionWorker:
                     doc.status = "failed"
             else:
                 job.status = "pending"
+                job.stage = "queued"
+                job.progress = 0
                 job.error = "Requeued after a stale heartbeat."
         if stale:
             db.commit()
@@ -218,6 +226,8 @@ class IngestionWorker:
             return None
         job.status = "processing"
         job.attempts += 1
+        job.stage = "extracting"  # rides along with the claim commit: no extra write
+        job.progress = PROGRESS_EXTRACTING
         job.heartbeat_at = _now()
         doc = db.get(Document, job.document_id)
         if doc:
@@ -226,12 +236,13 @@ class IngestionWorker:
         db.refresh(job)
         return job
 
-    def _heartbeat(self, job_id: str) -> None:
+    def _report(self, job_id: str, stage: str, progress: int) -> None:
+        """Heartbeat + stage/percent in ONE UPDATE (called once per batch at most)."""
         with self._session_factory() as db:
             db.execute(
                 update(IngestionJob)
                 .where(IngestionJob.id == job_id)
-                .values(heartbeat_at=_now())
+                .values(heartbeat_at=_now(), stage=stage, progress=progress)
             )
             db.commit()
 
@@ -252,6 +263,7 @@ class IngestionWorker:
                 raise ValueError(
                     "No extractable text found (scanned PDFs need OCR, not supported)."
                 )
+            self._report(job_id, "chunking", PROGRESS_CHUNKING)  # extraction done
             pieces = chunk_pages(
                 pages,
                 chunk_size=self._settings.chunk_size,
@@ -262,10 +274,16 @@ class IngestionWorker:
 
             embeddings: list[list[float]] = []
             batch = max(1, self._settings.embed_batch_size)
-            for start in range(0, len(pieces), batch):
+            total = len(pieces)
+            self._report(job_id, "embedding", EMBED_START)
+            for start in range(0, total, batch):
                 texts = [text for _page, text in pieces[start:start + batch]]
                 embeddings.extend(self._embeddings.embed_texts(texts))
-                self._heartbeat(job_id)
+                done = min(start + batch, total)
+                self._report(
+                    job_id, "embedding",
+                    EMBED_START + (EMBED_END - EMBED_START) * done // total,
+                )
 
             # Idempotent replace: one transaction swaps old chunks for new.
             with self._session_factory() as db:
@@ -287,6 +305,8 @@ class IngestionWorker:
                     doc.chunk_count = len(pieces)
                 if job_row:
                     job_row.status = "ready"
+                    job_row.stage = "ready"  # "finalizing" is folded into this commit
+                    job_row.progress = 100
                     job_row.pdf_bytes = None  # retry source no longer needed
                     job_row.error = None
                     job_row.heartbeat_at = _now()
@@ -300,6 +320,9 @@ class IngestionWorker:
                 doc = db.get(Document, document_id)
                 if job_row:
                     job_row.status = "failed" if final else "pending"
+                    if not final:  # requeued: start over; a final failure keeps its stage
+                        job_row.stage = "queued"
+                        job_row.progress = 0
                     job_row.error = str(exc)[:1000]
                     job_row.heartbeat_at = _now()
                     if final:

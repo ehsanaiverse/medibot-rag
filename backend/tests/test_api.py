@@ -201,3 +201,34 @@ def test_chat_rate_limit(make_client):
                            headers=HEADERS_A).status_code == 200
     assert client.post("/api/chat", json={"message": "hi"},
                        headers=HEADERS_A).status_code == 429
+
+
+def test_status_endpoint_returns_stage_and_progress(client_bundle):
+    client, _s, _e, _l = client_bundle
+    doc_id = _upload(client, HEADERS_A).json()["document_id"]
+    job = client.get(f"/api/documents/{doc_id}", headers=HEADERS_A).json()["latest_job"]
+    assert job["stage"] == "queued" and job["progress"] == 0
+
+
+def test_status_polling_is_not_rate_limited(make_client):
+    # Upload limit of 1/hour and a tiny chat limit must not affect polling.
+    client, _s, _e, _l = make_client(upload_rate_limit=1, chat_rate_limit=1)
+    doc_id = _upload(client, HEADERS_A).json()["document_id"]
+    for _ in range(60):
+        assert client.get(f"/api/documents/{doc_id}", headers=HEADERS_A).status_code == 200
+        assert client.get("/api/documents", headers=HEADERS_A).status_code == 200
+
+
+def test_deleting_a_failed_document_frees_its_slot_and_bytes(make_client):
+    from app.db import get_session_factory
+    from app.models import Document, IngestionJob
+    client, settings, _e, _l = make_client(max_docs_per_user=1, upload_rate_limit=50)
+    doc_id = _upload(client, HEADERS_A).json()["document_id"]
+    with get_session_factory(settings.database_url)() as db:
+        db.get(Document, doc_id).status = "failed"
+        db.commit()
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(2)).status_code == 409  # cap holds
+    assert client.delete(f"/api/documents/{doc_id}", headers=HEADERS_A).status_code == 200
+    with get_session_factory(settings.database_url)() as db:
+        assert db.query(IngestionJob).filter_by(document_id=doc_id).count() == 0
+    assert _upload(client, HEADERS_A, pdf=make_pdf_bytes(2)).status_code == 202

@@ -109,6 +109,10 @@ class IngestionJob(Base):
     # pending | processing | ready | failed
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False, index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # queued | extracting | chunking | embedding | finalizing | ready. A failed job
+    # keeps the stage it died in; status == "failed" says it failed.
+    stage: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 0-100 overall
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

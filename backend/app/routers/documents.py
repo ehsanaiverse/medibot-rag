@@ -28,7 +28,8 @@ def _doc_out(doc: Document) -> DocumentOut:
 def _job_out(job: IngestionJob) -> JobOut:
     return JobOut(
         id=job.id, document_id=job.document_id, status=job.status,
-        attempts=job.attempts, error=job.error,
+        attempts=job.attempts, stage=job.stage, progress=job.progress,
+        error=job.error,
         created_at=job.created_at, updated_at=job.updated_at,
     )
 

@@ -57,6 +57,8 @@ class JobOut(BaseModel):
     document_id: str
     status: str
     attempts: int
+    stage: str
+    progress: int
     error: str | None
     created_at: datetime
     updated_at: datetime
