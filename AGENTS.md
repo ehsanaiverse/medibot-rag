@@ -17,8 +17,6 @@ Frontend (from `frontend/`):
 - `npm install`, `npm run dev`, `npm run typecheck`, `npm run lint`, `npm run build`
 - Env: `VITE_API_BASE_URL` (see `.env.example`)
 
-Note: `frontend/AGENTS.md` is stale Next.js text from an old setup; the frontend is Vite.
-
 ## Architecture map (backend/app)
 
 - `main.py` app factory, CORS, health/ready, starts the ingestion worker thread
