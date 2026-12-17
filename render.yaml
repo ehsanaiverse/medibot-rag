@@ -21,3 +21,8 @@ services:
         value: "true"
       - key: ENVIRONMENT
         value: production
+      # TRUSTED_PROXY_HOPS: not set yet (default 0 = socket IP). On Render the
+      # socket IP is the proxy, so set this to the number of proxies in front
+      # of the app (uses the Nth entry from the RIGHT of X-Forwarded-For).
+      # Confirm the value from the one-time "First request: X-Forwarded-For=..."
+      # log line after a deploy, then add the env var here or in the dashboard.

@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     chat_rate_window_seconds: int = 60
     upload_rate_limit: int = 5
     upload_rate_window_seconds: int = 3600
+    # Proxies in front of the app. 0 = use the socket IP and ignore
+    # X-Forwarded-For; N = use the Nth entry from the RIGHT of it (each trusted
+    # proxy appends the address it saw, so only the right end can be trusted).
+    trusted_proxy_hops: int = 0
 
     @field_validator("database_url")
     @classmethod

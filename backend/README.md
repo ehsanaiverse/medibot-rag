@@ -28,8 +28,9 @@ LangChain. The Vite + React frontend lives in `../frontend`.
   as `[1]`, `[2]` matching the returned citations (title, page, excerpt,
   score). Medical safety: grounded-only prompt, no definitive
   diagnosis/dosage, emergency red-flag guidance, disclaimer on every answer.
-- **Rate limiting:** in-memory per-IP limits on chat and upload endpoints
-  (single free instance, so no shared store needed).
+- **Rate limiting:** in-memory limits (single free instance, so no shared store
+  needed): chat is limited per client IP and per `X-User-Id`, uploads per IP.
+  The client IP is the socket address unless `TRUSTED_PROXY_HOPS` is set (see below).
 
 ## API summary
 
@@ -86,6 +87,7 @@ curl http://localhost:8000/api/documents/<document_id> \
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` | no | Defaults 20 / 500 |
 | `MAX_DOCS_PER_USER` | no | Default 5 |
 | `UPLOAD_RATE_LIMIT` / `UPLOAD_RATE_WINDOW_SECONDS` | no | Per-IP uploads, default 5 per 3600 s |
+| `TRUSTED_PROXY_HOPS` | prod | Proxies in front of the app. Default `0` = socket IP, `X-Forwarded-For` ignored. `N` = Nth entry from the right. On Render the socket IP is the proxy, so set it after checking the one-time `First request: X-Forwarded-For=...` log line |
 | `SIMILARITY_THRESHOLD` / `TOP_K` | no | Defaults 0.35 / 5 |
 
 See `.env.example`. Never commit a real `.env`.
