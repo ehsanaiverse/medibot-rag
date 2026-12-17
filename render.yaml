@@ -1,0 +1,23 @@
+# MediBot backend on Render Free. Frontend (Vite static site, e.g. Vercel) is hosted separately.
+# Secrets are sync:false — set them in the Render dashboard, never in git.
+services:
+  - type: web
+    name: medibot-api
+    runtime: docker
+    plan: free
+    branch: dev
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Neon Postgres connection string (sslmode=require)
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://your-frontend.vercel.app
+      - key: WORKER_ENABLED
+        value: "true"
+      - key: ENVIRONMENT
+        value: production
