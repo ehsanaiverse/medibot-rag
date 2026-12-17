@@ -11,6 +11,7 @@ Backend (from `backend/`; Python venv, `pip install -r requirements-dev.txt`):
 - Run: `alembic upgrade head` then `uvicorn app.main:app --reload --port 8000`
 - Local Postgres + pgvector: `docker compose up -d`; env template: `.env.example`
 - Test all: `python -m pytest`; one file: `python -m pytest tests/test_api.py`
+- RAG eval (local docker Postgres only, never Neon): `python -m evals.run_eval`; setup in `backend/evals/README.md`
 - New migration: `alembic revision -m "describe change"` (files in `alembic/versions/`)
 
 Frontend (from `frontend/`):
