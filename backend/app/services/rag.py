@@ -93,7 +93,10 @@ def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
     query_embedding = embeddings.embed_query(message)
     return search_chunks(
         db, owner_id, query_embedding, top_k=settings.top_k,
-        threshold=settings.similarity_threshold,
+        threshold=settings.similarity_threshold, query_text=message,
+        candidate_k=settings.retrieval_candidates, rrf_k=settings.rrf_k,
+        keyword_min_similarity=settings.keyword_min_similarity,
+        keyword_min_coverage=settings.keyword_min_coverage,
     )
 
 

@@ -24,7 +24,7 @@ Frontend (from `frontend/`):
 - `config.py` env settings; `deps.py` DB session, services, owner id, rate limiter
 - `routers/chat.py` `/api/chat` and SSE `/api/chat/stream`; `routers/documents.py` upload/list/status/delete
 - `services/rag.py` emergency detection, prompt, citations, `answer_question` / `stream_answer`
-- `services/retrieval.py` owner-scoped search (pgvector cosine; Python cosine on SQLite)
+- `services/retrieval.py` owner-scoped hybrid search: pgvector cosine + Postgres full-text (ts_rank_cd), RRF fusion, no-match gate; Python cosine + BM25 on SQLite. FTS GIN expression index is migration 0004
 - `services/ingestion.py` durable job worker: pypdf, chunk, embed, swap chunks, delete PDF bytes
 - `services/chunking.py`, `embeddings.py`, `llm.py` (Groq), `smalltalk.py` (template replies, no LLM)
 - `models.py` Document, Chunk, IngestionJob; migrations in `backend/alembic/versions/`

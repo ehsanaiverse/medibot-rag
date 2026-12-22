@@ -22,9 +22,13 @@ LangChain. The Vite + React frontend lives in `../frontend`.
   requeues the job; bytes are kept between retries and deleted on success or
   after the final failed attempt. No Redis/Celery, no object storage.
 - **Chat:** stateless — the client sends the message + recent history
-  (truncated server-side). Retrieval is pgvector cosine top-5 with a
-  similarity threshold; below threshold the API answers honestly that the
-  documents don't cover it **without calling the LLM**. Answers cite sources
+  (truncated server-side). Retrieval is hybrid: pgvector cosine search
+  (meaning) and Postgres full-text search (exact medical terms, drug
+  names, numbers) each return a candidate pool, merged by reciprocal
+  rank fusion into the top 5. A candidate reaches the LLM only if its
+  cosine score passes the similarity threshold, or it has strong literal
+  term coverage with a floor cosine score; otherwise the API answers
+  honestly that the documents don't cover it **without calling the LLM**. Answers cite sources
   as `[1]`, `[2]` matching the returned citations (title, page, excerpt,
   score). Medical safety: grounded-only prompt, no definitive
   diagnosis/dosage, emergency red-flag guidance, disclaimer on every answer.
@@ -89,6 +93,8 @@ curl http://localhost:8000/api/documents/<document_id> \
 | `UPLOAD_RATE_LIMIT` / `UPLOAD_RATE_WINDOW_SECONDS` | no | Per-IP uploads, default 5 per 3600 s |
 | `TRUSTED_PROXY_HOPS` | prod | Proxies in front of the app. Default `0` = socket IP, `X-Forwarded-For` ignored. `N` = Nth entry from the right. On Render the socket IP is the proxy, so set it after checking the one-time `First request: X-Forwarded-For=...` log line |
 | `SIMILARITY_THRESHOLD` / `TOP_K` | no | Defaults 0.35 / 5 |
+| `RETRIEVAL_CANDIDATES` / `RRF_K` | no | Hybrid candidate pool per retriever / fusion constant, defaults 20 / 60 |
+| `KEYWORD_MIN_COVERAGE` / `KEYWORD_MIN_SIMILARITY` | no | Keyword-only gate: literal term coverage / cosine floor, defaults 0.5 / 0.25 |
 
 See `.env.example`. Never commit a real `.env`.
 

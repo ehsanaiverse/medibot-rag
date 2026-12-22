@@ -32,9 +32,18 @@ class Settings(BaseSettings):
     embedding_dim: int = 384
     fastembed_cache_path: str | None = None
 
-    # Retrieval
+    # Retrieval (hybrid: vector + keyword, fused by reciprocal rank fusion)
     top_k: int = 5
     similarity_threshold: float = 0.35
+    # Candidate pool per retriever before fusion; wider than top_k so the
+    # keyword list can rescue exact-term chunks the vector list ranked low.
+    retrieval_candidates: int = 20
+    rrf_k: int = 60
+    # A keyword-only candidate (cosine below similarity_threshold) still
+    # passes the no-match gate only with this much literal term coverage
+    # and at least this cosine floor.
+    keyword_min_coverage: float = 0.5
+    keyword_min_similarity: float = 0.25
 
     # Upload / ingestion caps (protect the 1 GB Neon free tier + 512 MB RAM)
     max_upload_mb: int = 20

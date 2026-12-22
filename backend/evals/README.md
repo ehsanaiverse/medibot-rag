@@ -5,7 +5,9 @@ Measures, on a small fixed question set:
 - **Retrieval**: hit@1 / hit@3 / hit@5 and MRR. A hit is a retrieved chunk from the expected document **and** one of the expected PDF pages. Questions where nothing passes the similarity threshold count as misses (`no_match`).
 - **Citations** (only with `--with-llm`): for answers the model actually grounded, how often the answer cites at least one `[n]`, cites only numbers that exist, and cites a chunk from the expected page (`correct_rate`, `mean_precision`).
 
-It calls the real `search_chunks` / `answer_question`, so later changes to retrieval, prompting or citations show up in the numbers.
+It calls the real `search_chunks` / `answer_question`, so later changes to retrieval, prompting or citations show up in the numbers. Retrieval is hybrid (vector + keyword, RRF-fused); the question text is passed through so the keyword side is measured too.
+
+Measured 2026-12-22 on the 25-question set (SQLite exact-cosine/BM25 harness, same corpus and code path; production uses pgvector HNSW + Postgres FTS, so absolute numbers may differ slightly): vector-only hit@1 0.56, hit@3 0.80, hit@5 0.84, MRR 0.68; hybrid hit@1 0.76, hit@3 0.88, hit@5 0.92, MRR 0.83. Five unrelated probe questions returned no chunks before and after (no-match gate intact).
 
 ## Safety
 
@@ -32,7 +34,7 @@ The first run downloads the embedding model (~90 MB) and ingests both PDFs (a fe
 
 ## Files
 
-- `questions.jsonl`: 22 questions, one JSON object per line: `id`, `kind` (`lookup`, `paraphrase`, `term`), `question`, `expected_title`, `expected_pages` (1-based PDF page indexes, not the printed page numbers), `evidence` (a short verbatim phrase from the source).
+- `questions.jsonl`: 25 questions, one JSON object per line: `id`, `kind` (`lookup`, `paraphrase`, `term`), `question`, `expected_title`, `expected_pages` (1-based PDF page indexes, not the printed page numbers), `evidence` (a short verbatim phrase from the source).
 - `expected_title` is the document title MediBot derives from the filename (lowercase words, e.g. `nhlbi dash eating plan`).
 - `tests/test_eval_metrics.py` checks that every question's `evidence` phrase really appears on one of its `expected_pages` in the PDFs, so the page labels cannot silently drift.
 - `metrics.py` holds the pure metric functions, `safety.py` the local-database guard, `run_eval.py` the runner. `results/` (JSON reports) is git-ignored.

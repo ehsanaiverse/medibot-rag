@@ -161,6 +161,10 @@ def run_retrieval(db, embeddings, settings, questions) -> list[QuestionResult]:
         found = search_chunks(
             db, EVAL_OWNER_ID, embeddings.embed_query(q.question),
             top_k=settings.top_k, threshold=settings.similarity_threshold,
+            query_text=q.question,
+            candidate_k=settings.retrieval_candidates, rrf_k=settings.rrf_k,
+            keyword_min_similarity=settings.keyword_min_similarity,
+            keyword_min_coverage=settings.keyword_min_coverage,
         )
         hits = [Hit(r.title, r.page, i) for i, r in enumerate(found, start=1)]
         results.append(QuestionResult(question=q, rank=first_match_rank(hits, q), retrieved=hits))
