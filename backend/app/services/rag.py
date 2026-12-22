@@ -9,6 +9,7 @@ from app.config import Settings
 from app.schemas import Citation, HistoryMessage
 from app.services.embeddings import Embeddings
 from app.services.llm import LLM, LLMError
+from app.services.query_rewrite import build_search_query, retry_queries
 from app.services.rerank import get_reranker
 from app.services.retrieval import RetrievedChunk, owner_docs, search_chunks
 from app.services.smalltalk import classify_smalltalk, no_match_reply, smalltalk_reply
@@ -90,20 +91,38 @@ def build_messages(message: str, history: list[HistoryMessage],
 
 
 def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
-              owner_id: str, message: str) -> list[RetrievedChunk]:
-    query_embedding = embeddings.embed_query(message)
-    return search_chunks(
-        db, owner_id, query_embedding, top_k=settings.top_k,
-        threshold=settings.similarity_threshold, query_text=message,
-        candidate_k=settings.retrieval_candidates, rrf_k=settings.rrf_k,
-        keyword_min_similarity=settings.keyword_min_similarity,
-        keyword_min_coverage=settings.keyword_min_coverage,
-        reranker=(
-            get_reranker(settings.rerank_model, settings.fastembed_cache_path)
-            if settings.rerank_enabled else None
-        ),
-        rerank_candidates=settings.rerank_candidates,
+              owner_id: str, message: str,
+              history: list[HistoryMessage] | None = None) -> list[RetrievedChunk]:
+    history = history or []
+    search_query = (
+        build_search_query(message, history)
+        if settings.query_rewrite_enabled else message
     )
+
+    def run(query: str, candidate_k: int) -> list[RetrievedChunk]:
+        return search_chunks(
+            db, owner_id, embeddings.embed_query(query), top_k=settings.top_k,
+            threshold=settings.similarity_threshold, query_text=query,
+            candidate_k=candidate_k, rrf_k=settings.rrf_k,
+            keyword_min_similarity=settings.keyword_min_similarity,
+            keyword_min_coverage=settings.keyword_min_coverage,
+            reranker=(
+                get_reranker(settings.rerank_model, settings.fastembed_cache_path)
+                if settings.rerank_enabled else None
+            ),
+            rerank_candidates=settings.rerank_candidates,
+        )
+
+    results = run(search_query, settings.retrieval_candidates)
+    if not results and settings.query_rewrite_enabled:
+        # Corrective retry: broader query forms + wider candidate pool.
+        # The no-match gate is unchanged, so an unrelated question still
+        # ends at the honest no-match reply after the retries.
+        for retry in retry_queries(message, history, search_query):
+            results = run(retry, settings.retrieval_candidates * 2)
+            if results:
+                break
+    return results
 
 
 def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
@@ -120,7 +139,7 @@ def answer_question(db: Session, embeddings: Embeddings, llm: LLM,
                 "grounded": False,
                 "kind": "smalltalk",
             }
-    retrieved = _retrieve(db, embeddings, settings, owner_id, message)
+    retrieved = _retrieve(db, embeddings, settings, owner_id, message, history)
     if not retrieved:
         # Honest no-information path: never call the LLM without context.
         return {
@@ -159,7 +178,7 @@ def stream_answer(db: Session, embeddings: Embeddings, llm: LLM,
             yield {"type": "done", "disclaimer": DISCLAIMER}
             return
     try:
-        retrieved = _retrieve(db, embeddings, settings, owner_id, message)
+        retrieved = _retrieve(db, embeddings, settings, owner_id, message, history)
     except Exception:
         yield {"type": "error", "message": "Search failed. Please retry."}
         return

@@ -97,6 +97,7 @@ curl http://localhost:8000/api/documents/<document_id> \
 | `SIMILARITY_THRESHOLD` / `TOP_K` | no | Defaults 0.35 / 5 |
 | `RETRIEVAL_CANDIDATES` / `RRF_K` | no | Hybrid candidate pool per retriever / fusion constant, defaults 20 / 60 |
 | `KEYWORD_MIN_COVERAGE` / `KEYWORD_MIN_SIMILARITY` | no | Keyword-only gate: literal term coverage / cosine floor, defaults 0.5 / 0.25 |
+| `QUERY_REWRITE_ENABLED` | no | Follow-up search-query expansion + corrective retry, default `true` |
 | `RERANK_ENABLED` / `RERANK_CANDIDATES` | no | Cross-encoder reranking, defaults `true` / 20. Measured peak RSS 329 MB with both models (batch 4), inside Render Free 512 MB; set `false` as a kill switch. Reranker failure falls back to RRF order |
 
 See `.env.example`. Never commit a real `.env`.

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     rerank_enabled: bool = True
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     rerank_candidates: int = 20
+    # Phase 4 follow-up query rewriting + corrective retry (deterministic,
+    # no extra LLM call). QUERY_REWRITE_ENABLED=false disables both.
+    query_rewrite_enabled: bool = True
     keyword_min_similarity: float = 0.25
 
     # Upload / ingestion caps (protect the 1 GB Neon free tier + 512 MB RAM)
