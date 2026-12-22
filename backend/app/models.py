@@ -84,6 +84,10 @@ class Chunk(Base):
     page: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-based
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # Phase 3 contextual header (title/page/heading/labels) used only for
+    # embedding + keyword search + reranking; content/citations unchanged.
+    # NULL for documents ingested before Phase 3 (re-upload to get one).
+    context_header: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[list[float]] = mapped_column(
         Vector(EMBEDDING_DIM).with_variant(JSON, "sqlite"), nullable=False
     )

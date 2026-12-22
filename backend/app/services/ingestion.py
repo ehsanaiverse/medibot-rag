@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import get_session_factory
 from app.models import Chunk, Document, IngestionJob
-from app.services.chunking import chunk_pages
+from app.services.chunking import chunk_pages_with_context
 from app.services.embeddings import Embeddings
 
 logger = logging.getLogger("medibot.ingestion")
@@ -264,8 +264,11 @@ class IngestionWorker:
                     "No extractable text found (scanned PDFs need OCR, not supported)."
                 )
             self._report(job_id, "chunking", PROGRESS_CHUNKING)  # extraction done
-            pieces = chunk_pages(
-                pages,
+            with self._session_factory() as db:
+                doc_row = db.get(Document, document_id)
+                doc_title = doc_row.title if doc_row else "Untitled document"
+            pieces = chunk_pages_with_context(
+                pages, doc_title,
                 chunk_size=self._settings.chunk_size,
                 overlap=self._settings.chunk_overlap,
             )
@@ -277,7 +280,10 @@ class IngestionWorker:
             total = len(pieces)
             self._report(job_id, "embedding", EMBED_START)
             for start in range(0, total, batch):
-                texts = [text for _page, text in pieces[start:start + batch]]
+                # Embed header + content so context-free chunks (table
+                # rows, bare doses) are findable by their section terms.
+                texts = [f"{header}\n{text}"
+                         for _page, text, header in pieces[start:start + batch]]
                 embeddings.extend(self._embeddings.embed_texts(texts))
                 done = min(start + batch, total)
                 self._report(
@@ -294,9 +300,11 @@ class IngestionWorker:
                         page=page,
                         chunk_index=i,
                         content=text,
+                        context_header=header,
                         embedding=vector,
                     )
-                    for i, ((page, text), vector) in enumerate(zip(pieces, embeddings))
+                    for i, ((page, text, header), vector)
+                    in enumerate(zip(pieces, embeddings))
                 )
                 doc = db.get(Document, document_id)
                 job_row = db.get(IngestionJob, job_id)

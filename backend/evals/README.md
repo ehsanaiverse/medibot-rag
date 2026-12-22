@@ -7,7 +7,7 @@ Measures, on a small fixed question set:
 
 It calls the real `search_chunks` / `answer_question`, so later changes to retrieval, prompting or citations show up in the numbers. Retrieval is hybrid (vector + keyword, RRF-fused) with cross-encoder reranking when RERANK_ENABLED; the question text is passed through so both are measured.
 
-Measured 2026-12-22 on the 25-question set (SQLite exact-cosine/BM25 harness, same corpus and code path; production uses pgvector HNSW + Postgres FTS, so absolute numbers may differ slightly): vector-only hit@1 0.56, hit@3 0.80, hit@5 0.84, MRR 0.68; hybrid hit@1 0.76, hit@3 0.88, hit@5 0.92, MRR 0.83; hybrid + reranker hit@1 0.84, hit@3 0.88, hit@5 0.92, MRR 0.87 (rerank latency ~0.6 s/query warm, peak RSS 329 MB with both models at batch 4). Five unrelated probe questions returned no chunks before and after (no-match gate intact).
+Measured 2026-12-22 on the 25-question set (SQLite exact-cosine/BM25 harness, same corpus and code path; production uses pgvector HNSW + Postgres FTS, so absolute numbers may differ slightly): vector-only hit@1 0.56, hit@3 0.80, hit@5 0.84, MRR 0.68; hybrid hit@1 0.76, hit@3 0.88, hit@5 0.92, MRR 0.83; hybrid + reranker hit@1 0.84, hit@3 0.88, hit@5 0.92, MRR 0.87 (rerank latency ~0.6 s/query warm, peak RSS 329 MB with both models at batch 4); + contextual headers (corpus re-ingested) hit@1 0.92, hit@3 0.96, hit@5 0.96, MRR 0.94. Only miss left: dash-04 servings table. Five unrelated probe questions returned no chunks before and after (no-match gate intact).
 
 ## Safety
 

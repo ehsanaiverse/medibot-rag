@@ -22,7 +22,7 @@ LangChain. The Vite + React frontend lives in `../frontend`.
   requeues the job; bytes are kept between retries and deleted on success or
   after the final failed attempt. No Redis/Celery, no object storage.
 - **Chat:** stateless — the client sends the message + recent history
-  (truncated server-side). Retrieval is hybrid: pgvector cosine search
+  (truncated server-side). Each chunk carries a deterministic contextual header (document title, page, section heading, table labels) that is embedded and keyword-searched with it, so context-free chunks like table rows stay findable; citations show the original text. Documents uploaded before this need a re-upload to gain headers. Retrieval is hybrid: pgvector cosine search
   (meaning) and Postgres full-text search (exact medical terms, drug
   names, numbers) each return a candidate pool, merged by reciprocal
   rank fusion, then a cross-encoder reranker (fastembed ONNX

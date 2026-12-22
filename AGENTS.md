@@ -24,10 +24,10 @@ Frontend (from `frontend/`):
 - `config.py` env settings; `deps.py` DB session, services, owner id, rate limiter
 - `routers/chat.py` `/api/chat` and SSE `/api/chat/stream`; `routers/documents.py` upload/list/status/delete
 - `services/rag.py` emergency detection, prompt, citations, `answer_question` / `stream_answer`
-- `services/retrieval.py` owner-scoped hybrid search: pgvector cosine + Postgres full-text (ts_rank_cd), RRF fusion, no-match gate, then optional cross-encoder rerank of gate-passing candidates; Python cosine + BM25 on SQLite. FTS GIN expression index is migration 0004
+- `services/retrieval.py` owner-scoped hybrid search: pgvector cosine + Postgres full-text (ts_rank_cd), RRF fusion, no-match gate, then optional cross-encoder rerank of gate-passing candidates; Python cosine + BM25 on SQLite. FTS GIN expression index over context_header + content is migration 0005
 - `services/rerank.py` fastembed ONNX ms-marco-MiniLM-L-6-v2 cross-encoder, lazy-loaded, batch 4 (RAM), `RERANK_ENABLED` kill switch; failure falls back to RRF order
 - `services/ingestion.py` durable job worker: pypdf, chunk, embed, swap chunks, delete PDF bytes
-- `services/chunking.py`, `embeddings.py`, `llm.py` (Groq), `smalltalk.py` (template replies, no LLM)
+- `services/chunking.py` sentence chunking + Phase 3 contextual headers (title/page/heading/table labels, search-only, stored in `chunks.context_header`; pre-Phase-3 documents need re-upload), `embeddings.py`, `llm.py` (Groq), `smalltalk.py` (template replies, no LLM)
 - `models.py` Document, Chunk, IngestionJob; migrations in `backend/alembic/versions/`
 - Frontend: `src/App.tsx`, `components/` (Composer, Message, Sidebar, IngestCard), `hooks/useChats.ts`, `lib/api.ts` (fetch + SSE), `lib/userId.ts`
 

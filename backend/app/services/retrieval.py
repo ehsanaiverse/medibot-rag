@@ -125,6 +125,12 @@ class RetrievedChunk:
     keyword_score: float = 0.0
     fused_score: float = 0.0
     rerank_score: float | None = None
+    context_header: str = ""
+
+    @property
+    def search_text(self) -> str:
+        """Header + content: what search/reranking read (not citations)."""
+        return f"{self.context_header}\n{self.content}" if self.context_header else self.content
     _ranks: list[int] = field(default_factory=list, repr=False)
 
 
@@ -161,6 +167,7 @@ def _to_chunk(chunk: Chunk, doc: Document, score: float,
         score=float(score),
         chunk_id=chunk.id,
         keyword_score=float(keyword_score),
+        context_header=chunk.context_header or "",
     )
 
 
@@ -182,7 +189,11 @@ def _postgres_candidates(
         # Literal regconfig (not a bind parameter) so the expression
         # matches the GIN index from migration 0004 and Postgres uses it.
         english = literal_column("'english'::regconfig")
-        tsv = func.to_tsvector(english, Chunk.content)
+        # Header + content, matching the GIN index from migration 0005.
+        searchable = func.coalesce(Chunk.context_header, "").op("||")(
+            literal_column("' '")
+        ).op("||")(Chunk.content)
+        tsv = func.to_tsvector(english, searchable)
         # Terms are sanitised [a-z0-9.] tokens; quoting keeps tsquery
         # operators out. OR semantics: rank decides, not all-terms-present.
         tsquery = func.to_tsquery(
@@ -226,7 +237,7 @@ def _sqlite_candidates(
         # production keyword search runs in Postgres).
         doc_tokens = [
             [_stem(t) for t in _TOKEN_RE.findall(
-                _NUMBER_COMMA_RE.sub(lambda m: m.group(0).replace(",", ""), r.content.lower())
+                _NUMBER_COMMA_RE.sub(lambda m: m.group(0).replace(",", ""), r.search_text.lower())
             )]
             for r in scored
         ]
@@ -260,6 +271,7 @@ def _sqlite_candidates(
                 filename=result.filename, page=result.page,
                 content=result.content, score=result.score,
                 chunk_id=result.chunk_id, keyword_score=score,
+                context_header=result.context_header,
             ))
     return vector, keyword
 
@@ -313,7 +325,7 @@ def search_chunks(
             return False
         if result.score < keyword_min_similarity:
             return False
-        matched, coverage = term_coverage(terms, result.content)
+        matched, coverage = term_coverage(terms, result.search_text)
         return matched >= min(2, len(terms)) and coverage >= keyword_min_coverage
 
     results = [r for r in fused.values() if passes(r)]
@@ -321,7 +333,7 @@ def search_chunks(
     if reranker is not None and query_text and len(results) > 1:
         pool = results[: max(rerank_candidates, top_k)]
         try:
-            scores = reranker.rerank(query_text, [r.content for r in pool])
+            scores = reranker.rerank(query_text, [r.search_text for r in pool])
             if len(scores) != len(pool):
                 raise ValueError("reranker returned wrong number of scores")
             for result, score in zip(pool, scores):
