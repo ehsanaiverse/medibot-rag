@@ -9,6 +9,7 @@ from app.config import Settings
 from app.schemas import Citation, HistoryMessage
 from app.services.embeddings import Embeddings
 from app.services.llm import LLM, LLMError
+from app.services.rerank import get_reranker
 from app.services.retrieval import RetrievedChunk, owner_docs, search_chunks
 from app.services.smalltalk import classify_smalltalk, no_match_reply, smalltalk_reply
 
@@ -97,6 +98,11 @@ def _retrieve(db: Session, embeddings: Embeddings, settings: Settings,
         candidate_k=settings.retrieval_candidates, rrf_k=settings.rrf_k,
         keyword_min_similarity=settings.keyword_min_similarity,
         keyword_min_coverage=settings.keyword_min_coverage,
+        reranker=(
+            get_reranker(settings.rerank_model, settings.fastembed_cache_path)
+            if settings.rerank_enabled else None
+        ),
+        rerank_candidates=settings.rerank_candidates,
     )
 
 

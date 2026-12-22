@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     # passes the no-match gate only with this much literal term coverage
     # and at least this cosine floor.
     keyword_min_coverage: float = 0.5
+    # Phase 2 cross-encoder reranking of the gate-passing candidates.
+    # Measured 2026-12-22: hit@1 0.76 -> 0.84, MRR 0.83 -> 0.87 on the
+    # 25-question eval; peak RSS 329 MB with both models at batch 4,
+    # inside Render Free's 512 MB. RERANK_ENABLED=false disables it.
+    rerank_enabled: bool = True
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    rerank_candidates: int = 20
     keyword_min_similarity: float = 0.25
 
     # Upload / ingestion caps (protect the 1 GB Neon free tier + 512 MB RAM)

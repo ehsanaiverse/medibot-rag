@@ -5,9 +5,9 @@ Measures, on a small fixed question set:
 - **Retrieval**: hit@1 / hit@3 / hit@5 and MRR. A hit is a retrieved chunk from the expected document **and** one of the expected PDF pages. Questions where nothing passes the similarity threshold count as misses (`no_match`).
 - **Citations** (only with `--with-llm`): for answers the model actually grounded, how often the answer cites at least one `[n]`, cites only numbers that exist, and cites a chunk from the expected page (`correct_rate`, `mean_precision`).
 
-It calls the real `search_chunks` / `answer_question`, so later changes to retrieval, prompting or citations show up in the numbers. Retrieval is hybrid (vector + keyword, RRF-fused); the question text is passed through so the keyword side is measured too.
+It calls the real `search_chunks` / `answer_question`, so later changes to retrieval, prompting or citations show up in the numbers. Retrieval is hybrid (vector + keyword, RRF-fused) with cross-encoder reranking when RERANK_ENABLED; the question text is passed through so both are measured.
 
-Measured 2026-12-22 on the 25-question set (SQLite exact-cosine/BM25 harness, same corpus and code path; production uses pgvector HNSW + Postgres FTS, so absolute numbers may differ slightly): vector-only hit@1 0.56, hit@3 0.80, hit@5 0.84, MRR 0.68; hybrid hit@1 0.76, hit@3 0.88, hit@5 0.92, MRR 0.83. Five unrelated probe questions returned no chunks before and after (no-match gate intact).
+Measured 2026-12-22 on the 25-question set (SQLite exact-cosine/BM25 harness, same corpus and code path; production uses pgvector HNSW + Postgres FTS, so absolute numbers may differ slightly): vector-only hit@1 0.56, hit@3 0.80, hit@5 0.84, MRR 0.68; hybrid hit@1 0.76, hit@3 0.88, hit@5 0.92, MRR 0.83; hybrid + reranker hit@1 0.84, hit@3 0.88, hit@5 0.92, MRR 0.87 (rerank latency ~0.6 s/query warm, peak RSS 329 MB with both models at batch 4). Five unrelated probe questions returned no chunks before and after (no-match gate intact).
 
 ## Safety
 

@@ -25,7 +25,9 @@ LangChain. The Vite + React frontend lives in `../frontend`.
   (truncated server-side). Retrieval is hybrid: pgvector cosine search
   (meaning) and Postgres full-text search (exact medical terms, drug
   names, numbers) each return a candidate pool, merged by reciprocal
-  rank fusion into the top 5. A candidate reaches the LLM only if its
+  rank fusion, then a cross-encoder reranker (fastembed ONNX
+  ms-marco-MiniLM-L-6-v2, ~80 MB) rescores the gate-passing candidates
+  by reading question + chunk together and picks the top 5. A candidate reaches the LLM only if its
   cosine score passes the similarity threshold, or it has strong literal
   term coverage with a floor cosine score; otherwise the API answers
   honestly that the documents don't cover it **without calling the LLM**. Answers cite sources
@@ -95,6 +97,7 @@ curl http://localhost:8000/api/documents/<document_id> \
 | `SIMILARITY_THRESHOLD` / `TOP_K` | no | Defaults 0.35 / 5 |
 | `RETRIEVAL_CANDIDATES` / `RRF_K` | no | Hybrid candidate pool per retriever / fusion constant, defaults 20 / 60 |
 | `KEYWORD_MIN_COVERAGE` / `KEYWORD_MIN_SIMILARITY` | no | Keyword-only gate: literal term coverage / cosine floor, defaults 0.5 / 0.25 |
+| `RERANK_ENABLED` / `RERANK_CANDIDATES` | no | Cross-encoder reranking, defaults `true` / 20. Measured peak RSS 329 MB with both models (batch 4), inside Render Free 512 MB; set `false` as a kill switch. Reranker failure falls back to RRF order |
 
 See `.env.example`. Never commit a real `.env`.
 

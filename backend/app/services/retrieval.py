@@ -12,6 +12,12 @@ Production (Postgres): pgvector cosine + full-text search
 SQLite (tests / local boot): in-Python cosine + BM25 over the same chunks,
 same contract and same fusion/gate logic.
 
+Optional Phase 2 reranking: when a reranker is passed, the gate-passing
+candidates (up to rerank_candidates, RRF order) are rescored by a
+cross-encoder reading question + chunk together, and the best top_k win.
+The gate runs first, so reranking can never resurrect a chunk the gate
+rejected, and any reranker failure falls back to the RRF order.
+
 No-match gate: a fused candidate reaches the LLM only if its cosine score
 passes the similarity threshold (the pre-hybrid rule), or it has strong
 keyword evidence (most query terms literally present) with at least a
@@ -19,6 +25,7 @@ floor cosine score. Keyword matches on one common word ("mg") therefore
 cannot turn an unrelated question into a grounded answer.
 """
 
+import logging
 import math
 import re
 from collections import Counter
@@ -28,7 +35,10 @@ from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import Session
 
 from app.models import Chunk, Document
+from app.services.rerank import Reranker
 from app.services.smalltalk import UserDocs
+
+logger = logging.getLogger(__name__)
 
 # Words that carry no retrieval signal. Kept small and English-only; the
 # documents MediBot indexes are English medical PDFs.
@@ -114,6 +124,7 @@ class RetrievedChunk:
     chunk_id: str = ""
     keyword_score: float = 0.0
     fused_score: float = 0.0
+    rerank_score: float | None = None
     _ranks: list[int] = field(default_factory=list, repr=False)
 
 
@@ -264,6 +275,8 @@ def search_chunks(
     rrf_k: int = 60,
     keyword_min_similarity: float = 0.25,
     keyword_min_coverage: float = 0.5,
+    reranker: Reranker | None = None,
+    rerank_candidates: int = 20,
 ) -> list[RetrievedChunk]:
     """Hybrid search: fuse vector + keyword candidates, gate, return top_k.
 
@@ -305,4 +318,21 @@ def search_chunks(
 
     results = [r for r in fused.values() if passes(r)]
     results.sort(key=lambda r: (r.fused_score, r.score), reverse=True)
+    if reranker is not None and query_text and len(results) > 1:
+        pool = results[: max(rerank_candidates, top_k)]
+        try:
+            scores = reranker.rerank(query_text, [r.content for r in pool])
+            if len(scores) != len(pool):
+                raise ValueError("reranker returned wrong number of scores")
+            for result, score in zip(pool, scores):
+                result.rerank_score = float(score)
+            pool.sort(
+                key=lambda r: (r.rerank_score, r.fused_score, r.score),
+                reverse=True,
+            )
+            return pool[:top_k]
+        except Exception:
+            # Reranking is an enhancement, never a chat outage: keep the
+            # hybrid RRF order if the model cannot load or score.
+            logger.warning("reranker failed, using RRF order", exc_info=True)
     return results[:top_k]

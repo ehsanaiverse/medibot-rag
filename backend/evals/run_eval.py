@@ -154,6 +154,7 @@ def ingest_corpus(settings, embeddings, data_dir: Path, reset: bool) -> list[str
 
 
 def run_retrieval(db, embeddings, settings, questions) -> list[QuestionResult]:
+    from app.services.rerank import get_reranker
     from app.services.retrieval import search_chunks
 
     results = []
@@ -165,6 +166,11 @@ def run_retrieval(db, embeddings, settings, questions) -> list[QuestionResult]:
             candidate_k=settings.retrieval_candidates, rrf_k=settings.rrf_k,
             keyword_min_similarity=settings.keyword_min_similarity,
             keyword_min_coverage=settings.keyword_min_coverage,
+            reranker=(
+                get_reranker(settings.rerank_model, settings.fastembed_cache_path)
+                if settings.rerank_enabled else None
+            ),
+            rerank_candidates=settings.rerank_candidates,
         )
         hits = [Hit(r.title, r.page, i) for i, r in enumerate(found, start=1)]
         results.append(QuestionResult(question=q, rank=first_match_rank(hits, q), retrieved=hits))
